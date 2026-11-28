@@ -91,12 +91,6 @@ export const agentClient = {
       timeoutMs: config.agentHealthTimeoutMs,
     }),
 
-  generateMaintenanceRequest: (reportId) =>
-    agentRequest(
-      `/api/reports/${reportId}/maintenance-request/generate`,
-      { method: "POST" },
-    ),
-
   previewProcurementPackage: (maintenanceRequestId) =>
     agentRequest(
       `/api/maintenance-requests/${maintenanceRequestId}/procurement-package/preview`,

@@ -97,6 +97,8 @@ AI assesses, prioritizes, drafts, compares, warns, and monitors. Human-authorize
    ```powershell
    psql "<DATABASE_URL>" -f db/migrations/2026-10-14-report-client-id.sql
    ```
+   For the October 2026 production archive and the older local database, use the
+   backed-up, ordered [local schema recovery procedure](docs/LOCAL_DB_SCHEMA_RECOVERY.md).
 4. **Configure `.env`**
    ```powershell
    copy .env.example .env      # cp on Linux/macOS
@@ -120,6 +122,7 @@ AI assesses, prioritizes, drafts, compares, warns, and monitors. Human-authorize
    npm run check        # syntax
    npm test             # unit tests
    npm run verify:db    # read-only check of the database contract
+   npm run verify:backend-schema  # full October 17 archive + map schema check; requires PG* variables
    ```
 6. **Create the test login accounts** (optional): add `SEEFIX_RBAC_PASSWORD=<8+ characters>` to `.env`, then
    ```powershell

@@ -47,7 +47,7 @@ test(
 
 
 test(
-  "agent report contract: assessment is queued in the database, previews stay direct",
+  "agent report and draft regeneration contracts use database queues",
   () => {
     // Initial assessment is never pushed to the Agent; it claims PENDING reports itself.
     assert.doesNotMatch(
@@ -55,10 +55,8 @@ test(
       /\/api\/reports\/\$\{reportId\}\/process/,
     );
 
-    assert.match(
-      agent,
-      /maintenance-request\/generate/,
-    );
+    assert.doesNotMatch(agent, /maintenance-request\/generate/);
+    assert.match(maintenance, /INSERT INTO "dbo"\."MaintenanceRequestDraftJobs"/);
   },
 );
 

@@ -310,63 +310,49 @@ router.post(
   ...limits.aiGenerate,
   async (req, res, next) => {
     try {
-      const state = await query(
-        `SELECT
-           r."Id",
-           r."ReportNo",
-           r."Status",
-           r."AgentStatus",
-           r."ScopeDecision",
-           mr."Id" AS "MaintenanceRequestId",
-           mr."Status" AS "MaintenanceRequestStatus"
-         FROM "dbo"."Reports" r
-         LEFT JOIN "dbo"."MaintenanceRequests" mr
-           ON mr."ReportId"=r."Id"
-         WHERE r."Id"=$1`,
-        [req.params.id],
-      );
-
-      const row = state.rows[0];
-
-      if (!row) {
-        throw new ApiError(
-          404,
-          "Report was not found.",
-          "REPORT_NOT_FOUND",
+      // Commit a durable job and return before the AI laptop starts generation.
+      // Locking the report serializes repeat clicks on separate API instances.
+      const job = await withTransaction(req.user.id, async (client) => {
+        const state = await client.query(
+          `SELECT "Id","Status","AgentStatus","ScopeDecision"
+             FROM "dbo"."Reports" WHERE "Id"=$1 FOR UPDATE`,
+          [req.params.id],
         );
-      }
-
-      if (
-        row.AgentStatus !== "COMPLETED" ||
-        row.ScopeDecision !== "Facility Issue"
-      ) {
-        throw new ApiError(
-          409,
-          "Only a completed Facility Issue assessment can generate a Maintenance Request.",
-          "REPORT_NOT_READY",
+        const row = state.rows[0];
+        if (!row) throw new ApiError(404, "Report was not found.", "REPORT_NOT_FOUND");
+        if (row.Status !== "PENDING_REVIEW" || row.AgentStatus !== "COMPLETED" || row.ScopeDecision !== "Facility Issue") {
+          throw new ApiError(409, "Only a pending-review Facility Issue assessment can generate a Maintenance Request.", "REPORT_NOT_READY");
+        }
+        const review = await client.query(
+          `SELECT 1 FROM "dbo"."MaintenanceReviews"
+           WHERE "ReportId"=$1 AND "Status"<>'CANCELLED' LIMIT 1`,
+          [row.Id],
         );
-      }
-
-      if (
-        row.MaintenanceRequestStatus &&
-        row.MaintenanceRequestStatus !== "DRAFT"
-      ) {
-        throw new ApiError(
-          409,
-          `Maintenance Request is already ${row.MaintenanceRequestStatus} and cannot be regenerated.`,
-          "INVALID_MAINTENANCE_REQUEST_STATE",
+        if (review.rows[0]) {
+          throw new ApiError(409, "This report already has a Maintenance Review decision.", "REPORT_ALREADY_REVIEWED");
+        }
+        const request = await client.query(
+          `SELECT "Status" FROM "dbo"."MaintenanceRequests" WHERE "ReportId"=$1`,
+          [row.Id],
         );
-      }
-
-      const generated =
-        await agentClient.generateMaintenanceRequest(
-          req.params.id,
+        if (request.rows[0] && request.rows[0].Status !== "DRAFT") {
+          throw new ApiError(409, `Maintenance Request is already ${request.rows[0].Status} and cannot be regenerated.`, "INVALID_MAINTENANCE_REQUEST_STATE");
+        }
+        const active = await client.query(
+          `SELECT "Id","Status","CreatedAt" FROM "dbo"."MaintenanceRequestDraftJobs"
+            WHERE "ReportId"=$1 AND "Status" IN ('PENDING','PROCESSING')
+            ORDER BY "CreatedAt" DESC LIMIT 1`,
+          [row.Id],
         );
-
-      res.json({
-        ...generated,
-        source: "seefix-agents",
+        if (active.rows[0]) return active.rows[0];
+        const queued = await client.query(
+          `INSERT INTO "dbo"."MaintenanceRequestDraftJobs" ("ReportId","RequestedBy")
+           VALUES ($1,$2) RETURNING "Id","Status","CreatedAt"`,
+          [row.Id, req.user.id],
+        );
+        return queued.rows[0];
       });
+      res.status(202).json({ job: { id: job.Id, status: job.Status, createdAt: job.CreatedAt } });
     } catch (error) {
       next(error);
     }

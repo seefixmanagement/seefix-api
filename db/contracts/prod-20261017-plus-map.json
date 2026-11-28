@@ -1,0 +1,3929 @@
+{
+  "description": "PostgreSQL dbo schema restored from the 2026-10-17 production archive, then updated with the 2026-10-17 report map migration. No application rows are included.",
+  "sourceArchive": "prod-backup-20261017-000107.dump",
+  "sourceArchiveSha256": "4ff0488d64ada4f9b6ed2d3e5244c3a44f768f3bb360d2d185fe8c9445d08bda",
+  "finalMigration": "2026-10-17-report-map-location.sql",
+  "finalMigrationSha256": "3e01941db6307b171772a12f51e453c763982c1e7bfb82607a25bb71af4b1481",
+  "relations": {
+    "AssessmentRegenerationJobs": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "ReportId": {
+          "type": "uuid",
+          "required": true
+        },
+        "RequestedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "Reason": {
+          "type": "text",
+          "required": true
+        },
+        "IdempotencyKey": {
+          "type": "uuid",
+          "required": true
+        },
+        "Status": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "BaseAgentAttempt": {
+          "type": "integer",
+          "required": true
+        },
+        "AttemptCount": {
+          "type": "integer",
+          "required": true
+        },
+        "ClaimedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "ClaimedBy": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "FinishedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "LastError": {
+          "type": "text",
+          "required": false
+        },
+        "CancelledBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "AssistantDrafts": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "UserId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Kind": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "EntityType": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "EntityId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Body": {
+          "type": "text",
+          "required": true
+        },
+        "Status": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "IdempotencyKey": {
+          "type": "uuid",
+          "required": true
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "AssistantReminders": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "CreatedBy": {
+          "type": "uuid",
+          "required": true
+        },
+        "RecipientUserId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Title": {
+          "type": "character varying(250)",
+          "required": true
+        },
+        "Message": {
+          "type": "text",
+          "required": false
+        },
+        "EntityType": {
+          "type": "character varying(40)",
+          "required": false
+        },
+        "EntityId": {
+          "type": "uuid",
+          "required": false
+        },
+        "DueAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "TimeZone": {
+          "type": "character varying(64)",
+          "required": true
+        },
+        "Status": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "NextRunAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "Attempts": {
+          "type": "integer",
+          "required": true
+        },
+        "ClaimedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "ClaimedBy": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "LastError": {
+          "type": "text",
+          "required": false
+        },
+        "NotificationId": {
+          "type": "uuid",
+          "required": false
+        },
+        "SentAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CancelledAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CancelledBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "IdempotencyKey": {
+          "type": "uuid",
+          "required": true
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "AuditLogs": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "ActorUserId": {
+          "type": "uuid",
+          "required": false
+        },
+        "ActorType": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "Action": {
+          "type": "character varying(150)",
+          "required": true
+        },
+        "EntityType": {
+          "type": "character varying(60)",
+          "required": false
+        },
+        "EntityId": {
+          "type": "uuid",
+          "required": false
+        },
+        "OldData": {
+          "type": "jsonb",
+          "required": false
+        },
+        "NewData": {
+          "type": "jsonb",
+          "required": false
+        },
+        "Metadata": {
+          "type": "jsonb",
+          "required": false
+        },
+        "IpAddress": {
+          "type": "inet",
+          "required": false
+        },
+        "UserAgent": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "BuildingGeometryHistory": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "BuildingId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Revision": {
+          "type": "integer",
+          "required": true
+        },
+        "DefaultLat": {
+          "type": "numeric(9,6)",
+          "required": false
+        },
+        "DefaultLng": {
+          "type": "numeric(9,6)",
+          "required": false
+        },
+        "Perimeter": {
+          "type": "jsonb",
+          "required": false
+        },
+        "ToleranceMeters": {
+          "type": "integer",
+          "required": true
+        },
+        "Reason": {
+          "type": "text",
+          "required": false
+        },
+        "ChangedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "ChangedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "Buildings": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "Code": {
+          "type": "character varying(60)",
+          "required": true
+        },
+        "Name": {
+          "type": "character varying(200)",
+          "required": true
+        },
+        "Description": {
+          "type": "text",
+          "required": false
+        },
+        "IsActive": {
+          "type": "boolean",
+          "required": true
+        },
+        "SortOrder": {
+          "type": "integer",
+          "required": true
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "DefaultLat": {
+          "type": "numeric(9,6)",
+          "required": false
+        },
+        "DefaultLng": {
+          "type": "numeric(9,6)",
+          "required": false
+        },
+        "Perimeter": {
+          "type": "jsonb",
+          "required": false
+        },
+        "ToleranceMeters": {
+          "type": "integer",
+          "required": true
+        },
+        "GeometryRevision": {
+          "type": "integer",
+          "required": true
+        },
+        "GeometryUpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "GeometryUpdatedBy": {
+          "type": "uuid",
+          "required": false
+        }
+      }
+    },
+    "CacheDomainVersions": {
+      "kind": "table",
+      "columns": {
+        "Domain": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "Version": {
+          "type": "bigint",
+          "required": true
+        },
+        "ChangedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "CategoryMaterialReferences": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "CategoryId": {
+          "type": "uuid",
+          "required": true
+        },
+        "MaterialId": {
+          "type": "uuid",
+          "required": true
+        },
+        "DefaultQtyMin": {
+          "type": "numeric(12,3)",
+          "required": false
+        },
+        "DefaultQtyMax": {
+          "type": "numeric(12,3)",
+          "required": false
+        },
+        "IsCommon": {
+          "type": "boolean",
+          "required": true
+        },
+        "Notes": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "CategorySkillRequirements": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "CategoryId": {
+          "type": "uuid",
+          "required": true
+        },
+        "SkillId": {
+          "type": "uuid",
+          "required": true
+        },
+        "MinimumProficiencyLevel": {
+          "type": "smallint",
+          "required": false
+        },
+        "IsRequired": {
+          "type": "boolean",
+          "required": true
+        },
+        "IsLeadSkill": {
+          "type": "boolean",
+          "required": true
+        },
+        "Notes": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "DamageCategories": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "Code": {
+          "type": "character varying(60)",
+          "required": true
+        },
+        "Name": {
+          "type": "character varying(150)",
+          "required": true
+        },
+        "Description": {
+          "type": "text",
+          "required": false
+        },
+        "DefaultUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "UrgencyGuidance": {
+          "type": "text",
+          "required": false
+        },
+        "DefaultMinHours": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "DefaultMaxHours": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "DefaultRequiredService": {
+          "type": "text",
+          "required": false
+        },
+        "DefaultRequiredCapability": {
+          "type": "text",
+          "required": false
+        },
+        "SafetyGuidance": {
+          "type": "text",
+          "required": false
+        },
+        "PreferredTrade": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "RequiresMaintenanceReview": {
+          "type": "boolean",
+          "required": true
+        },
+        "IsActive": {
+          "type": "boolean",
+          "required": true
+        },
+        "SortOrder": {
+          "type": "integer",
+          "required": true
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "FacilityLocations": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "BuildingId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Floor": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "RoomOrArea": {
+          "type": "character varying(200)",
+          "required": true
+        },
+        "LocationType": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "Code": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "IsActive": {
+          "type": "boolean",
+          "required": true
+        },
+        "Notes": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "MaintenanceRequestMaterials": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "MaintenanceRequestId": {
+          "type": "uuid",
+          "required": true
+        },
+        "MaterialId": {
+          "type": "uuid",
+          "required": false
+        },
+        "MaterialName": {
+          "type": "character varying(200)",
+          "required": true
+        },
+        "Unit": {
+          "type": "character varying(50)",
+          "required": false
+        },
+        "QuantityMin": {
+          "type": "numeric(12,3)",
+          "required": false
+        },
+        "QuantityMax": {
+          "type": "numeric(12,3)",
+          "required": false
+        },
+        "IsPreliminary": {
+          "type": "boolean",
+          "required": true
+        },
+        "Source": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "Notes": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "MaintenanceRequestRevisions": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "MaintenanceRequestId": {
+          "type": "uuid",
+          "required": true
+        },
+        "RevisionNo": {
+          "type": "integer",
+          "required": true
+        },
+        "Reason": {
+          "type": "text",
+          "required": false
+        },
+        "SnapshotJson": {
+          "type": "jsonb",
+          "required": true
+        },
+        "CreatedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "MaintenanceRequestSkills": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "MaintenanceRequestId": {
+          "type": "uuid",
+          "required": true
+        },
+        "SkillId": {
+          "type": "uuid",
+          "required": false
+        },
+        "SkillName": {
+          "type": "character varying(180)",
+          "required": true
+        },
+        "MinimumProficiencyLevel": {
+          "type": "smallint",
+          "required": false
+        },
+        "IsRequired": {
+          "type": "boolean",
+          "required": true
+        },
+        "IsLeadSkill": {
+          "type": "boolean",
+          "required": true
+        },
+        "Source": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "Notes": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "MaintenanceRequestStatusHistory": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "MaintenanceRequestId": {
+          "type": "uuid",
+          "required": true
+        },
+        "OldStatus": {
+          "type": "character varying(40)",
+          "required": false
+        },
+        "NewStatus": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "ChangedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "Reason": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "MaintenanceRequests": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "RequestNo": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "ReportId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Status": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "EffectiveCategory": {
+          "type": "character varying(150)",
+          "required": true
+        },
+        "EffectiveUrgency": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "RequiredService": {
+          "type": "text",
+          "required": true
+        },
+        "RequiredCapability": {
+          "type": "text",
+          "required": true
+        },
+        "ScopeOfWork": {
+          "type": "text",
+          "required": true
+        },
+        "SafetyRequirements": {
+          "type": "text",
+          "required": false
+        },
+        "PreliminaryMaterialsNotes": {
+          "type": "text",
+          "required": false
+        },
+        "EstimatedLaborHoursMin": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "EstimatedLaborHoursMax": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "EstimatedManpowerMin": {
+          "type": "integer",
+          "required": false
+        },
+        "EstimatedManpowerMax": {
+          "type": "integer",
+          "required": false
+        },
+        "EstimatedDurationDaysMin": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "EstimatedDurationDaysMax": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "TargetStartAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "DesiredCompletionAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "AgentGenerated": {
+          "type": "boolean",
+          "required": true
+        },
+        "AgentGeneratedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "AgentModelId": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "AgentPromptVersion": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "AgentRecommendationJson": {
+          "type": "jsonb",
+          "required": false
+        },
+        "KnowledgeSnapshotJson": {
+          "type": "jsonb",
+          "required": false
+        },
+        "CurrentRevisionNo": {
+          "type": "integer",
+          "required": true
+        },
+        "AuthorizedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "AuthorizedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "LastRevisedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CreatedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "MaintenanceReviewStatusHistory": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "MaintenanceReviewId": {
+          "type": "uuid",
+          "required": true
+        },
+        "OldStatus": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "NewStatus": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "DecisionSnapshot": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "ChangedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "Reason": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "MaintenanceReviews": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "ReportId": {
+          "type": "uuid",
+          "required": true
+        },
+        "MaintenanceRequestId": {
+          "type": "uuid",
+          "required": false
+        },
+        "Status": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "Decision": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "FinalCategory": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "FinalUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "PriorityScoreAtReview": {
+          "type": "integer",
+          "required": false
+        },
+        "OverrideReason": {
+          "type": "text",
+          "required": false
+        },
+        "DecisionReason": {
+          "type": "text",
+          "required": false
+        },
+        "Notes": {
+          "type": "text",
+          "required": false
+        },
+        "ReviewedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "ReviewedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "Materials": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "Code": {
+          "type": "character varying(80)",
+          "required": true
+        },
+        "Name": {
+          "type": "character varying(180)",
+          "required": true
+        },
+        "Unit": {
+          "type": "character varying(50)",
+          "required": false
+        },
+        "Description": {
+          "type": "text",
+          "required": false
+        },
+        "IsActive": {
+          "type": "boolean",
+          "required": true
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "Notifications": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "UserId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Type": {
+          "type": "character varying(80)",
+          "required": true
+        },
+        "Title": {
+          "type": "character varying(250)",
+          "required": true
+        },
+        "Message": {
+          "type": "text",
+          "required": true
+        },
+        "EntityType": {
+          "type": "character varying(40)",
+          "required": false
+        },
+        "EntityId": {
+          "type": "uuid",
+          "required": false
+        },
+        "Payload": {
+          "type": "jsonb",
+          "required": true
+        },
+        "IsRead": {
+          "type": "boolean",
+          "required": true
+        },
+        "ReadAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "OutboxEvents": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "AggregateType": {
+          "type": "character varying(50)",
+          "required": true
+        },
+        "AggregateId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Transport": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "RecipientUserId": {
+          "type": "uuid",
+          "required": false
+        },
+        "ChannelName": {
+          "type": "character varying(250)",
+          "required": false
+        },
+        "Destination": {
+          "type": "text",
+          "required": false
+        },
+        "EventName": {
+          "type": "character varying(150)",
+          "required": true
+        },
+        "Payload": {
+          "type": "jsonb",
+          "required": true
+        },
+        "DeduplicationKey": {
+          "type": "character varying(500)",
+          "required": false
+        },
+        "Status": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "AttemptCount": {
+          "type": "integer",
+          "required": true
+        },
+        "NextAttemptAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "LastError": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "SentAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        }
+      }
+    },
+    "ProcurementClarifications": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "ProcurementHandoffId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Question": {
+          "type": "text",
+          "required": true
+        },
+        "AskedByUserId": {
+          "type": "uuid",
+          "required": false
+        },
+        "AskedByName": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "AskedByEmail": {
+          "type": "character varying(320)",
+          "required": false
+        },
+        "AskedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "Status": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "AiResponseDraft": {
+          "type": "text",
+          "required": false
+        },
+        "AiDraftJson": {
+          "type": "jsonb",
+          "required": false
+        },
+        "Response": {
+          "type": "text",
+          "required": false
+        },
+        "AnsweredBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "AnsweredAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "ProcurementDocuments": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "ProcurementHandoffId": {
+          "type": "uuid",
+          "required": true
+        },
+        "ClarificationId": {
+          "type": "uuid",
+          "required": false
+        },
+        "DocumentType": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "StorageProvider": {
+          "type": "character varying(50)",
+          "required": false
+        },
+        "PublicId": {
+          "type": "character varying(500)",
+          "required": false
+        },
+        "SecureUrl": {
+          "type": "text",
+          "required": true
+        },
+        "FileName": {
+          "type": "character varying(255)",
+          "required": false
+        },
+        "MimeType": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "Bytes": {
+          "type": "bigint",
+          "required": false
+        },
+        "UploadedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "ProcurementHandoffStatusHistory": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "ProcurementHandoffId": {
+          "type": "uuid",
+          "required": true
+        },
+        "OldStatus": {
+          "type": "character varying(40)",
+          "required": false
+        },
+        "NewStatus": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "ChangedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "Reason": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "ProcurementHandoffs": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "HandoffNo": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "MaintenanceRequestId": {
+          "type": "uuid",
+          "required": true
+        },
+        "MaintenanceReviewId": {
+          "type": "uuid",
+          "required": true
+        },
+        "SubmittedRevisionId": {
+          "type": "uuid",
+          "required": false
+        },
+        "Status": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "ToEmails": {
+          "type": "text[]",
+          "required": true
+        },
+        "CcEmails": {
+          "type": "text[]",
+          "required": true
+        },
+        "EmailSubject": {
+          "type": "text",
+          "required": false
+        },
+        "EmailMessage": {
+          "type": "text",
+          "required": false
+        },
+        "PackageGeneratedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "PackageDocumentUrl": {
+          "type": "text",
+          "required": false
+        },
+        "PackageVersion": {
+          "type": "integer",
+          "required": true
+        },
+        "RequestSnapshotJson": {
+          "type": "jsonb",
+          "required": true
+        },
+        "SubmittedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "SubmittedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "AcknowledgedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "AcknowledgedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "ExpectedResponseAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "LastFollowUpAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "NextFollowUpAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "ExternalSystemReference": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "ExternalSystemUrl": {
+          "type": "text",
+          "required": false
+        },
+        "CompletedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "CompletedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "Notes": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "ProcurementOutcomes": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "ProcurementHandoffId": {
+          "type": "uuid",
+          "required": true
+        },
+        "MaintenanceRequestId": {
+          "type": "uuid",
+          "required": true
+        },
+        "ProcurementReferenceNo": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "ExecutionType": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "AssignedPartyName": {
+          "type": "character varying(250)",
+          "required": true
+        },
+        "ResponsibleLeadUserId": {
+          "type": "uuid",
+          "required": false
+        },
+        "ResponsibleLeadName": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "ResponsibleLeadContact": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "ResponsibleLeadEmail": {
+          "type": "character varying(320)",
+          "required": false
+        },
+        "PlannedStartAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "AgreedDurationDays": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "PlannedDeadlineAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "PlannedCrewSize": {
+          "type": "integer",
+          "required": false
+        },
+        "ReferenceDocumentId": {
+          "type": "uuid",
+          "required": false
+        },
+        "Notes": {
+          "type": "text",
+          "required": false
+        },
+        "RecordedBy": {
+          "type": "uuid",
+          "required": true
+        },
+        "RecordedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "RateLimitBuckets": {
+      "kind": "table",
+      "columns": {
+        "Key": {
+          "type": "character varying(200)",
+          "required": true
+        },
+        "WindowStart": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "Count": {
+          "type": "integer",
+          "required": true
+        }
+      }
+    },
+    "ReportAssessmentHistory": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "ReportId": {
+          "type": "uuid",
+          "required": true
+        },
+        "AgentAttemptCount": {
+          "type": "integer",
+          "required": true
+        },
+        "AnalysisStatus": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "ScopeDecision": {
+          "type": "character varying(60)",
+          "required": false
+        },
+        "AiCategory": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "AiRawRecommendedUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "AiRecommendedUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "PriorityScore": {
+          "type": "integer",
+          "required": false
+        },
+        "AiProvider": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "AiModelId": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "AiPromptVersion": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "AiPolicyVersion": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "AssessmentJson": {
+          "type": "jsonb",
+          "required": false
+        },
+        "ProcessingTimeMs": {
+          "type": "integer",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "ReportDuplicateCandidates": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "SourceReportId": {
+          "type": "uuid",
+          "required": true
+        },
+        "CandidateReportId": {
+          "type": "uuid",
+          "required": true
+        },
+        "MatchMethod": {
+          "type": "character varying(60)",
+          "required": true
+        },
+        "MatchScore": {
+          "type": "numeric(6,5)",
+          "required": false
+        },
+        "MatchReason": {
+          "type": "text",
+          "required": false
+        },
+        "Status": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "ReviewedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "ReviewedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "ReportImages": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "ReportId": {
+          "type": "uuid",
+          "required": true
+        },
+        "CloudinaryAssetId": {
+          "type": "character varying(255)",
+          "required": false
+        },
+        "PublicId": {
+          "type": "character varying(500)",
+          "required": true
+        },
+        "SecureUrl": {
+          "type": "text",
+          "required": true
+        },
+        "Version": {
+          "type": "bigint",
+          "required": false
+        },
+        "Format": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "Width": {
+          "type": "integer",
+          "required": false
+        },
+        "Height": {
+          "type": "integer",
+          "required": false
+        },
+        "Bytes": {
+          "type": "bigint",
+          "required": false
+        },
+        "ResourceType": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "IsPrimary": {
+          "type": "boolean",
+          "required": true
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "ReportLocationCorrections": {
+      "kind": "table",
+      "columns": {
+        "ReportId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Lat": {
+          "type": "numeric(9,6)",
+          "required": true
+        },
+        "Lng": {
+          "type": "numeric(9,6)",
+          "required": true
+        },
+        "Source": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "BuildingId": {
+          "type": "uuid",
+          "required": false
+        },
+        "Reason": {
+          "type": "character varying(500)",
+          "required": false
+        },
+        "UpdatedBy": {
+          "type": "uuid",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "ReportStatusHistory": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "ReportId": {
+          "type": "uuid",
+          "required": true
+        },
+        "StatusType": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "OldStatus": {
+          "type": "character varying(60)",
+          "required": false
+        },
+        "NewStatus": {
+          "type": "character varying(60)",
+          "required": true
+        },
+        "ChangedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "Reason": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "ReportVerifications": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "ReportId": {
+          "type": "uuid",
+          "required": true
+        },
+        "UserId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Source": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "Note": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "Reports": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "ReportNo": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "ReporterId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Description": {
+          "type": "text",
+          "required": false
+        },
+        "Notes": {
+          "type": "text",
+          "required": false
+        },
+        "LocationId": {
+          "type": "uuid",
+          "required": false
+        },
+        "Building": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "Floor": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "RoomOrArea": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "GpsLat": {
+          "type": "numeric(9,6)",
+          "required": false
+        },
+        "GpsLng": {
+          "type": "numeric(9,6)",
+          "required": false
+        },
+        "Status": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "AgentStatus": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "AgentAttemptCount": {
+          "type": "integer",
+          "required": true
+        },
+        "AgentClaimedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "AgentClaimedBy": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "AgentStartedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "AgentCompletedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "AgentNextRetryAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "AgentLastError": {
+          "type": "text",
+          "required": false
+        },
+        "AnalysisStatus": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "ScopeDecision": {
+          "type": "character varying(60)",
+          "required": false
+        },
+        "ScopeShouldAnalyze": {
+          "type": "boolean",
+          "required": false
+        },
+        "AiCategory": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "AiSummary": {
+          "type": "text",
+          "required": false
+        },
+        "AiRawRecommendedUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "AiRecommendedUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "AiPolicyApplied": {
+          "type": "boolean",
+          "required": true
+        },
+        "AiPolicyVersion": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "AiPolicyReason": {
+          "type": "text",
+          "required": false
+        },
+        "AiAnalysisCertainty": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "AiNeedsReview": {
+          "type": "boolean",
+          "required": false
+        },
+        "AiEstimatedMinHours": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "AiEstimatedMaxHours": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "RiskImmediateDanger": {
+          "type": "boolean",
+          "required": true
+        },
+        "RiskElectricalExposure": {
+          "type": "boolean",
+          "required": true
+        },
+        "RiskFireOrSmokeIndicator": {
+          "type": "boolean",
+          "required": true
+        },
+        "RiskStructuralInstabilityIndicator": {
+          "type": "boolean",
+          "required": true
+        },
+        "RiskActiveFlooding": {
+          "type": "boolean",
+          "required": true
+        },
+        "RiskBlockedAccessOrExit": {
+          "type": "boolean",
+          "required": true
+        },
+        "RiskPublicAccessExposure": {
+          "type": "boolean",
+          "required": true
+        },
+        "ParentReportId": {
+          "type": "uuid",
+          "required": false
+        },
+        "RecurrenceCount": {
+          "type": "integer",
+          "required": true
+        },
+        "IsRecurring": {
+          "type": "boolean",
+          "required": true
+        },
+        "VerificationCount": {
+          "type": "integer",
+          "required": true
+        },
+        "PriorityUrgencyPoints": {
+          "type": "integer",
+          "required": false
+        },
+        "PriorityRecurrencePoints": {
+          "type": "integer",
+          "required": false
+        },
+        "PriorityVerificationPoints": {
+          "type": "integer",
+          "required": false
+        },
+        "PriorityAgePoints": {
+          "type": "integer",
+          "required": false
+        },
+        "PriorityPublicExposurePoints": {
+          "type": "integer",
+          "required": false
+        },
+        "PriorityScore": {
+          "type": "integer",
+          "required": false
+        },
+        "AiProvider": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "AiModelId": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "AiPromptVersion": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "OriginalWidth": {
+          "type": "integer",
+          "required": false
+        },
+        "OriginalHeight": {
+          "type": "integer",
+          "required": false
+        },
+        "ProcessedWidth": {
+          "type": "integer",
+          "required": false
+        },
+        "ProcessedHeight": {
+          "type": "integer",
+          "required": false
+        },
+        "AiProcessingTimeMs": {
+          "type": "integer",
+          "required": false
+        },
+        "AssessmentJson": {
+          "type": "jsonb",
+          "required": false
+        },
+        "FinalCategory": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "FinalUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "OverrideReason": {
+          "type": "text",
+          "required": false
+        },
+        "ReviewedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "ReviewedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "ResolvedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "ClientReportId": {
+          "type": "uuid",
+          "required": false
+        },
+        "ClientRequestHash": {
+          "type": "character(64)",
+          "required": false
+        }
+      }
+    },
+    "Skills": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "Code": {
+          "type": "character varying(80)",
+          "required": true
+        },
+        "Name": {
+          "type": "character varying(150)",
+          "required": true
+        },
+        "Description": {
+          "type": "text",
+          "required": false
+        },
+        "IsActive": {
+          "type": "boolean",
+          "required": true
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "SystemSettings": {
+      "kind": "table",
+      "columns": {
+        "Key": {
+          "type": "character varying(150)",
+          "required": true
+        },
+        "Value": {
+          "type": "jsonb",
+          "required": true
+        },
+        "Description": {
+          "type": "text",
+          "required": false
+        },
+        "UpdatedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "UserAuthChallenges": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "UserId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Purpose": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "TargetEmail": {
+          "type": "character varying(320)",
+          "required": true
+        },
+        "CodeHash": {
+          "type": "character varying(64)",
+          "required": true
+        },
+        "AttemptsRemaining": {
+          "type": "integer",
+          "required": true
+        },
+        "ExpiresAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "ConsumedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "Users": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "InstitutionalId": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "FullName": {
+          "type": "character varying(200)",
+          "required": true
+        },
+        "Email": {
+          "type": "character varying(320)",
+          "required": true
+        },
+        "PasswordHash": {
+          "type": "text",
+          "required": true
+        },
+        "Role": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "JobTitle": {
+          "type": "character varying(180)",
+          "required": false
+        },
+        "DepartmentOrTrade": {
+          "type": "character varying(180)",
+          "required": false
+        },
+        "Phone": {
+          "type": "character varying(50)",
+          "required": false
+        },
+        "IsActive": {
+          "type": "boolean",
+          "required": true
+        },
+        "LastLoginAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "Username": {
+          "type": "character varying(50)",
+          "required": false
+        },
+        "EmailVerifiedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "EmailVerificationRequired": {
+          "type": "boolean",
+          "required": true
+        },
+        "CredentialsVersion": {
+          "type": "integer",
+          "required": true
+        }
+      }
+    },
+    "WorkOrderAssignments": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "WorkOrderId": {
+          "type": "uuid",
+          "required": true
+        },
+        "AssignedPartyName": {
+          "type": "character varying(250)",
+          "required": false
+        },
+        "ResponsibleLeadUserId": {
+          "type": "uuid",
+          "required": false
+        },
+        "ResponsibleLeadName": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "ResponsibleLeadContact": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "ResponsibleLeadEmail": {
+          "type": "character varying(320)",
+          "required": false
+        },
+        "AssignedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "AssignedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "Reason": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "WorkOrderImages": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "WorkOrderId": {
+          "type": "uuid",
+          "required": true
+        },
+        "ImageType": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "CloudinaryAssetId": {
+          "type": "character varying(255)",
+          "required": false
+        },
+        "PublicId": {
+          "type": "character varying(500)",
+          "required": true
+        },
+        "SecureUrl": {
+          "type": "text",
+          "required": true
+        },
+        "Version": {
+          "type": "bigint",
+          "required": false
+        },
+        "Format": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "Width": {
+          "type": "integer",
+          "required": false
+        },
+        "Height": {
+          "type": "integer",
+          "required": false
+        },
+        "Bytes": {
+          "type": "bigint",
+          "required": false
+        },
+        "ResourceType": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "CreatedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "WorkOrderMaterials": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "WorkOrderId": {
+          "type": "uuid",
+          "required": true
+        },
+        "Stage": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "MaterialId": {
+          "type": "uuid",
+          "required": false
+        },
+        "MaterialName": {
+          "type": "character varying(200)",
+          "required": true
+        },
+        "Unit": {
+          "type": "character varying(50)",
+          "required": false
+        },
+        "Quantity": {
+          "type": "numeric(12,3)",
+          "required": false
+        },
+        "Notes": {
+          "type": "text",
+          "required": false
+        },
+        "RecordedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "WorkOrderPeople": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "WorkOrderId": {
+          "type": "uuid",
+          "required": true
+        },
+        "UserId": {
+          "type": "uuid",
+          "required": false
+        },
+        "FullName": {
+          "type": "character varying(200)",
+          "required": true
+        },
+        "RoleOrTrade": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "Contact": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "IsLead": {
+          "type": "boolean",
+          "required": true
+        },
+        "Notes": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "WorkOrderStatusHistory": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "WorkOrderId": {
+          "type": "uuid",
+          "required": true
+        },
+        "OldStatus": {
+          "type": "character varying(40)",
+          "required": false
+        },
+        "NewStatus": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "ChangedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "Reason": {
+          "type": "text",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "WorkOrderUpdates": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "WorkOrderId": {
+          "type": "uuid",
+          "required": true
+        },
+        "UpdateType": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "StatusSnapshot": {
+          "type": "character varying(40)",
+          "required": false
+        },
+        "Message": {
+          "type": "text",
+          "required": true
+        },
+        "ProgressPercent": {
+          "type": "numeric(5,2)",
+          "required": false
+        },
+        "CreatedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "WorkOrders": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "WorkOrderNo": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "ReportId": {
+          "type": "uuid",
+          "required": true
+        },
+        "MaintenanceRequestId": {
+          "type": "uuid",
+          "required": true
+        },
+        "MaintenanceReviewId": {
+          "type": "uuid",
+          "required": true
+        },
+        "RouteType": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "ProcurementOutcomeId": {
+          "type": "uuid",
+          "required": false
+        },
+        "Status": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "ExecutionType": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "AssignedPartyName": {
+          "type": "character varying(250)",
+          "required": false
+        },
+        "ResponsibleLeadUserId": {
+          "type": "uuid",
+          "required": false
+        },
+        "ResponsibleLeadName": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "ResponsibleLeadContact": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "ResponsibleLeadEmail": {
+          "type": "character varying(320)",
+          "required": false
+        },
+        "AssignedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "AssignedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "PlannedStartAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "Deadline": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "PlannedDurationDays": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "PlannedCrewSize": {
+          "type": "integer",
+          "required": false
+        },
+        "PlannedLaborHours": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "Instructions": {
+          "type": "text",
+          "required": false
+        },
+        "SafetyRequirements": {
+          "type": "text",
+          "required": false
+        },
+        "ProcurementReferenceNo": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "PlanningVarianceJson": {
+          "type": "jsonb",
+          "required": false
+        },
+        "CreatedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "StartedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "StartedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CompletionSubmittedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "CompletionSubmittedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "RepairNotes": {
+          "type": "text",
+          "required": false
+        },
+        "ActualLaborHours": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "ActualCrewSize": {
+          "type": "integer",
+          "required": false
+        },
+        "ActualDurationDays": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "ActualMaterialsNotes": {
+          "type": "text",
+          "required": false
+        },
+        "CompletionAgentStatus": {
+          "type": "character varying(30)",
+          "required": true
+        },
+        "CompletionAgentAttemptCount": {
+          "type": "integer",
+          "required": true
+        },
+        "CompletionAgentClaimedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CompletionAgentClaimedBy": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "CompletionAgentStartedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CompletionAgentCompletedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CompletionAgentLastError": {
+          "type": "text",
+          "required": false
+        },
+        "CompletionVisualResult": {
+          "type": "character varying(60)",
+          "required": false
+        },
+        "CompletionAssessmentJson": {
+          "type": "jsonb",
+          "required": false
+        },
+        "CompletionAiProvider": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "CompletionAiModelId": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "CompletionAiPromptVersion": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "CompletionAiProcessingTimeMs": {
+          "type": "integer",
+          "required": false
+        },
+        "CompletedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "ResolvedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "WorkflowActionItems": {
+      "kind": "table",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": true
+        },
+        "EntityType": {
+          "type": "character varying(40)",
+          "required": true
+        },
+        "EntityId": {
+          "type": "uuid",
+          "required": true
+        },
+        "ActionType": {
+          "type": "character varying(80)",
+          "required": true
+        },
+        "AssignedRole": {
+          "type": "character varying(40)",
+          "required": false
+        },
+        "AssignedUserId": {
+          "type": "uuid",
+          "required": false
+        },
+        "Priority": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "Status": {
+          "type": "character varying(20)",
+          "required": true
+        },
+        "Title": {
+          "type": "character varying(250)",
+          "required": true
+        },
+        "Message": {
+          "type": "text",
+          "required": false
+        },
+        "DueAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "NextReminderAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "EscalationAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CompletedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "CompletedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        },
+        "UpdatedAt": {
+          "type": "timestamp with time zone",
+          "required": true
+        }
+      }
+    },
+    "v_CompletedWorkOrderKnowledge": {
+      "kind": "view",
+      "columns": {
+        "WorkOrderId": {
+          "type": "uuid",
+          "required": false
+        },
+        "WorkOrderNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "RouteType": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "ExecutionType": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "ReportId": {
+          "type": "uuid",
+          "required": false
+        },
+        "ReportNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "EffectiveCategory": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "EffectiveUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "RequiredService": {
+          "type": "text",
+          "required": false
+        },
+        "RequiredCapability": {
+          "type": "text",
+          "required": false
+        },
+        "EstimatedLaborHoursMin": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "EstimatedLaborHoursMax": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "EstimatedManpowerMin": {
+          "type": "integer",
+          "required": false
+        },
+        "EstimatedManpowerMax": {
+          "type": "integer",
+          "required": false
+        },
+        "EstimatedDurationDaysMin": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "EstimatedDurationDaysMax": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "PlannedDurationDays": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "PlannedCrewSize": {
+          "type": "integer",
+          "required": false
+        },
+        "PlannedLaborHours": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "ActualDurationDays": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "ActualCrewSize": {
+          "type": "integer",
+          "required": false
+        },
+        "ActualLaborHours": {
+          "type": "numeric(10,2)",
+          "required": false
+        },
+        "ObservedElapsedHours": {
+          "type": "numeric",
+          "required": false
+        },
+        "StartedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "ResolvedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "Building": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "Floor": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "RoomOrArea": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "ProcurementOutcomeId": {
+          "type": "uuid",
+          "required": false
+        }
+      }
+    },
+    "v_MaintenanceActionCenter": {
+      "kind": "view",
+      "columns": {
+        "EntityType": {
+          "type": "character varying",
+          "required": false
+        },
+        "EntityId": {
+          "type": "uuid",
+          "required": false
+        },
+        "ActionType": {
+          "type": "character varying",
+          "required": false
+        },
+        "AssignedRole": {
+          "type": "character varying",
+          "required": false
+        },
+        "PriorityScore": {
+          "type": "integer",
+          "required": false
+        },
+        "ActionCreatedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "ReferenceNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "Summary": {
+          "type": "text",
+          "required": false
+        }
+      }
+    },
+    "v_MaintenanceReviewQueue": {
+      "kind": "view",
+      "columns": {
+        "ReportId": {
+          "type": "uuid",
+          "required": false
+        },
+        "ReportNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "EffectiveCategory": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "EffectiveUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "LivePriorityScore": {
+          "type": "integer",
+          "required": false
+        },
+        "AiSummary": {
+          "type": "text",
+          "required": false
+        },
+        "Building": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "Floor": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "RoomOrArea": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "MaintenanceRequestId": {
+          "type": "uuid",
+          "required": false
+        },
+        "RequestNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "MaintenanceReviewId": {
+          "type": "uuid",
+          "required": false
+        },
+        "ReviewStatus": {
+          "type": "character varying(20)",
+          "required": false
+        }
+      }
+    },
+    "v_PendingAgentReports": {
+      "kind": "view",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": false
+        },
+        "ReportNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "ReporterId": {
+          "type": "uuid",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "AgentStatus": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "AgentAttemptCount": {
+          "type": "integer",
+          "required": false
+        },
+        "AgentNextRetryAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        }
+      }
+    },
+    "v_ProcurementInbox": {
+      "kind": "view",
+      "columns": {
+        "HandoffId": {
+          "type": "uuid",
+          "required": false
+        },
+        "HandoffNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "Status": {
+          "type": "character varying(40)",
+          "required": false
+        },
+        "SubmittedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "AcknowledgedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "ExpectedResponseAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "NextFollowUpAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "ExternalSystemReference": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "MaintenanceRequestId": {
+          "type": "uuid",
+          "required": false
+        },
+        "RequestNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "EffectiveCategory": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "EffectiveUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "RequiredService": {
+          "type": "text",
+          "required": false
+        },
+        "ScopeOfWork": {
+          "type": "text",
+          "required": false
+        },
+        "ReportId": {
+          "type": "uuid",
+          "required": false
+        },
+        "ReportNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "LivePriorityScore": {
+          "type": "integer",
+          "required": false
+        }
+      }
+    },
+    "v_ReportEffectiveClassification": {
+      "kind": "view",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": false
+        },
+        "ReportNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "EffectiveCategory": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "EffectiveUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "AiCategory": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "AiRecommendedUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "FinalCategory": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "FinalUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "ReviewedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "ReviewedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        }
+      }
+    },
+    "v_ReportPriorityLive": {
+      "kind": "view",
+      "columns": {
+        "Id": {
+          "type": "uuid",
+          "required": false
+        },
+        "ReportNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "ReporterId": {
+          "type": "uuid",
+          "required": false
+        },
+        "Status": {
+          "type": "character varying(40)",
+          "required": false
+        },
+        "AgentStatus": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "AnalysisStatus": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "ScopeDecision": {
+          "type": "character varying(60)",
+          "required": false
+        },
+        "EffectiveCategory": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "EffectiveUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "AiSummary": {
+          "type": "text",
+          "required": false
+        },
+        "Building": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "Floor": {
+          "type": "character varying(100)",
+          "required": false
+        },
+        "RoomOrArea": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "LocationId": {
+          "type": "uuid",
+          "required": false
+        },
+        "RecurrenceCount": {
+          "type": "integer",
+          "required": false
+        },
+        "VerificationCount": {
+          "type": "integer",
+          "required": false
+        },
+        "RiskPublicAccessExposure": {
+          "type": "boolean",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "AgeDays": {
+          "type": "numeric",
+          "required": false
+        },
+        "LiveUrgencyPoints": {
+          "type": "integer",
+          "required": false
+        },
+        "LiveRecurrencePoints": {
+          "type": "integer",
+          "required": false
+        },
+        "LiveVerificationPoints": {
+          "type": "integer",
+          "required": false
+        },
+        "LiveAgePoints": {
+          "type": "integer",
+          "required": false
+        },
+        "LivePublicExposurePoints": {
+          "type": "integer",
+          "required": false
+        },
+        "LivePriorityScore": {
+          "type": "integer",
+          "required": false
+        }
+      }
+    },
+    "v_ReportTimeline": {
+      "kind": "view",
+      "columns": {
+        "ReportId": {
+          "type": "uuid",
+          "required": false
+        },
+        "CreatedAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "StatusType": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "OldStatus": {
+          "type": "character varying(60)",
+          "required": false
+        },
+        "NewStatus": {
+          "type": "character varying(60)",
+          "required": false
+        },
+        "ChangedBy": {
+          "type": "uuid",
+          "required": false
+        },
+        "Reason": {
+          "type": "text",
+          "required": false
+        }
+      }
+    },
+    "v_WorkerInbox": {
+      "kind": "view",
+      "columns": {
+        "WorkOrderId": {
+          "type": "uuid",
+          "required": false
+        },
+        "WorkOrderNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "ResponsibleLeadUserId": {
+          "type": "uuid",
+          "required": false
+        },
+        "ResponsibleLeadName": {
+          "type": "character varying(200)",
+          "required": false
+        },
+        "AssignedPartyName": {
+          "type": "character varying(250)",
+          "required": false
+        },
+        "RouteType": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "Status": {
+          "type": "character varying(40)",
+          "required": false
+        },
+        "PlannedStartAt": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "Deadline": {
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        "Instructions": {
+          "type": "text",
+          "required": false
+        },
+        "SafetyRequirements": {
+          "type": "text",
+          "required": false
+        },
+        "ReportNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "RequestNo": {
+          "type": "character varying(30)",
+          "required": false
+        },
+        "EffectiveCategory": {
+          "type": "character varying(150)",
+          "required": false
+        },
+        "EffectiveUrgency": {
+          "type": "character varying(20)",
+          "required": false
+        },
+        "LivePriorityScore": {
+          "type": "integer",
+          "required": false
+        }
+      }
+    }
+  },
+  "functions": [
+    "AdvanceReportAfterAgentAssessment()",
+    "ApplyCompletedMaintenanceReview()",
+    "BumpCacheDomainVersion()",
+    "ClaimDueAssistantReminders(p_worker text, p_batch integer, p_lease_seconds integer)",
+    "ClaimNextAssessmentRegeneration(p_worker text)",
+    "ClaimNextPendingCompletionWorkOrder(p_worker_name text)",
+    "ClaimNextPendingReport(p_worker_name text)",
+    "ClaimReportForAgent(p_report_id uuid, p_worker_name text)",
+    "CurrentAppUserId()",
+    "EnsureProcurementHandoffRoute()",
+    "EnsureProcurementOutcomeConsistency()",
+    "EnsureReportHasImageFromImage()",
+    "EnsureReportHasImageFromReport()",
+    "EnsureWorkOrderHasCompletionEvidenceFromImage()",
+    "EnsureWorkOrderHasCompletionEvidenceFromWorkOrder()",
+    "EnsureWorkOrderRouteConsistency()",
+    "FinishAssessmentRegeneration(p_job uuid, p_attempt integer, p_ok boolean, p_error text)",
+    "FinishAssistantReminder(p_id uuid, p_attempt integer, p_ok boolean, p_error text, p_notification uuid)",
+    "GenerateMaintenanceRequestNo()",
+    "GenerateProcurementHandoffNo()",
+    "GenerateReportNo()",
+    "GenerateWorkOrderNo()",
+    "GuardCancelledReportMutation()",
+    "GuardLateMaintenanceDraft()",
+    "IsReportReassessable(p_report uuid)",
+    "LogMaintenanceRequestStatusHistory()",
+    "LogMaintenanceReviewStatusHistory()",
+    "LogProcurementHandoffStatusHistory()",
+    "LogReportStatusHistory()",
+    "LogWorkOrderAssignment()",
+    "LogWorkOrderStatusHistory()",
+    "RefreshReportVerificationCount()",
+    "RequeueStaleAgentReports(p_stale_minutes integer)",
+    "RequeueStaleAssessmentRegenerations(p_minutes integer)",
+    "RequeueStaleCompletionAgentWorkOrders(p_stale_minutes integer)",
+    "SetUpdatedAt()",
+    "SupersedeReassessmentJobs(p_report uuid, p_reason text)",
+    "SupersedeReassessmentOnReportStatus()",
+    "SupersedeReassessmentOnReview()",
+    "SyncProcurementHandoffState()",
+    "SyncReportAndRequestFromWorkOrder()",
+    "full_reset()",
+    "record_reset()"
+  ],
+  "indexes": [
+    "AssessmentRegenerationJobs_pkey",
+    "AssistantDrafts_pkey",
+    "AssistantReminders_pkey",
+    "AuditLogs_pkey",
+    "BuildingGeometryHistory_BuildingId_Revision_key",
+    "BuildingGeometryHistory_pkey",
+    "Buildings_Code_key",
+    "Buildings_Name_key",
+    "Buildings_pkey",
+    "CacheDomainVersions_pkey",
+    "CategoryMaterialReferences_pkey",
+    "CategorySkillRequirements_pkey",
+    "DamageCategories_Code_key",
+    "DamageCategories_Name_key",
+    "DamageCategories_pkey",
+    "FacilityLocations_pkey",
+    "IX_AssessmentRegenerationJobs_Queue",
+    "IX_AssessmentRegenerationJobs_Report",
+    "IX_AssistantDrafts_User",
+    "IX_AssistantReminders_Creator",
+    "IX_AssistantReminders_Due",
+    "IX_AssistantReminders_Recipient",
+    "IX_AuditLogs_Actor",
+    "IX_AuditLogs_Entity",
+    "IX_FacilityLocations_Building_Active",
+    "IX_MaintenanceRequestMaterials_Request",
+    "IX_MaintenanceRequestSkills_Request",
+    "IX_MaintenanceRequestStatusHistory_Request",
+    "IX_MaintenanceRequests_Search_Trgm",
+    "IX_MaintenanceRequests_Status",
+    "IX_MaintenanceReviewStatusHistory_Review",
+    "IX_MaintenanceReviews_Decision",
+    "IX_MaintenanceReviews_Status",
+    "IX_Notifications_User_Read",
+    "IX_OutboxEvents_Queue",
+    "IX_ProcurementClarifications_Handoff",
+    "IX_ProcurementDocuments_Handoff",
+    "IX_ProcurementHandoffStatusHistory_Handoff",
+    "IX_ProcurementHandoffs_Followup",
+    "IX_ProcurementHandoffs_Search_Trgm",
+    "IX_ProcurementHandoffs_Status",
+    "IX_ProcurementOutcomes_Recorded",
+    "IX_RateLimitBuckets_WindowStart",
+    "IX_ReportAssessmentHistory_Report",
+    "IX_ReportImages_Report",
+    "IX_ReportStatusHistory_Report",
+    "IX_Reports_AgentQueue",
+    "IX_Reports_FinalCategory",
+    "IX_Reports_Location",
+    "IX_Reports_Reporter_Created",
+    "IX_Reports_Search_Trgm",
+    "IX_Reports_Status_Created",
+    "IX_UserAuthChallenges_Cleanup",
+    "IX_UserAuthChallenges_UserPurpose",
+    "IX_Users_Role_Active",
+    "IX_Users_Search_Trgm",
+    "IX_WorkOrderAssignments_WorkOrder",
+    "IX_WorkOrderImages_WorkOrder",
+    "IX_WorkOrderMaterials_WorkOrder",
+    "IX_WorkOrderPeople_WorkOrder",
+    "IX_WorkOrderStatusHistory_WorkOrder",
+    "IX_WorkOrderUpdates_WorkOrder",
+    "IX_WorkOrders_Lead_Status",
+    "IX_WorkOrders_Report",
+    "IX_WorkOrders_Route",
+    "IX_WorkOrders_Search_Trgm",
+    "IX_WorkOrders_Status",
+    "IX_WorkflowActionItems_Open",
+    "MaintenanceRequestMaterials_pkey",
+    "MaintenanceRequestRevisions_pkey",
+    "MaintenanceRequestSkills_pkey",
+    "MaintenanceRequestStatusHistory_pkey",
+    "MaintenanceRequests_ReportId_key",
+    "MaintenanceRequests_RequestNo_key",
+    "MaintenanceRequests_pkey",
+    "MaintenanceReviewStatusHistory_pkey",
+    "MaintenanceReviews_MaintenanceRequestId_key",
+    "MaintenanceReviews_ReportId_key",
+    "MaintenanceReviews_pkey",
+    "Materials_Code_key",
+    "Materials_Name_key",
+    "Materials_pkey",
+    "Notifications_pkey",
+    "OutboxEvents_pkey",
+    "ProcurementClarifications_pkey",
+    "ProcurementDocuments_pkey",
+    "ProcurementHandoffStatusHistory_pkey",
+    "ProcurementHandoffs_HandoffNo_key",
+    "ProcurementHandoffs_MaintenanceRequestId_key",
+    "ProcurementHandoffs_MaintenanceReviewId_key",
+    "ProcurementHandoffs_pkey",
+    "ProcurementOutcomes_MaintenanceRequestId_key",
+    "ProcurementOutcomes_ProcurementHandoffId_key",
+    "ProcurementOutcomes_pkey",
+    "RateLimitBuckets_pkey",
+    "ReportAssessmentHistory_pkey",
+    "ReportDuplicateCandidates_pkey",
+    "ReportImages_pkey",
+    "ReportLocationCorrections_pkey",
+    "ReportStatusHistory_pkey",
+    "ReportVerifications_pkey",
+    "Reports_ReportNo_key",
+    "Reports_pkey",
+    "Skills_Code_key",
+    "Skills_Name_key",
+    "Skills_pkey",
+    "SystemSettings_pkey",
+    "UQ_AssessmentRegenerationJobs_Idempotency",
+    "UQ_AssistantDrafts_Idempotency",
+    "UQ_AssistantReminders_Idempotency",
+    "UQ_CategoryMaterialReferences",
+    "UQ_CategorySkillRequirements",
+    "UQ_FacilityLocations_Name",
+    "UQ_MaintenanceRequestRevisions",
+    "UQ_MaintenanceRequestSkills",
+    "UQ_ReportAssessmentHistory_Attempt",
+    "UQ_ReportDuplicateCandidates",
+    "UQ_ReportVerifications_User",
+    "UX_AssessmentRegenerationJobs_Active",
+    "UX_FacilityLocations_Code",
+    "UX_Notifications_Dedupe",
+    "UX_OutboxEvents_Dedupe",
+    "UX_ReportImages_OnePrimary",
+    "UX_Reports_OneActivePerReporter",
+    "UX_Reports_Reporter_ClientReportId",
+    "UX_Users_Email_CI",
+    "UX_Users_InstitutionalId",
+    "UX_Users_Username_CI",
+    "UX_WorkflowActionItems_OpenAction",
+    "UserAuthChallenges_pkey",
+    "Users_pkey",
+    "WorkOrderAssignments_pkey",
+    "WorkOrderImages_pkey",
+    "WorkOrderMaterials_pkey",
+    "WorkOrderPeople_pkey",
+    "WorkOrderStatusHistory_pkey",
+    "WorkOrderUpdates_pkey",
+    "WorkOrders_MaintenanceRequestId_key",
+    "WorkOrders_MaintenanceReviewId_key",
+    "WorkOrders_ProcurementOutcomeId_key",
+    "WorkOrders_WorkOrderNo_key",
+    "WorkOrders_pkey",
+    "WorkflowActionItems_pkey"
+  ],
+  "triggers": [
+    "AssessmentRegenerationJobs.TR_AssessmentRegenerationJobs_UpdatedAt",
+    "AssistantDrafts.TR_AssistantDrafts_UpdatedAt",
+    "AssistantReminders.TR_AssistantReminders_UpdatedAt",
+    "Buildings.CT_Buildings_CacheVersion",
+    "Buildings.TR_Buildings_UpdatedAt",
+    "CategoryMaterialReferences.CT_CategoryMaterialReferences_CacheVersion",
+    "CategorySkillRequirements.CT_CategorySkillRequirements_CacheVersion",
+    "DamageCategories.CT_DamageCategories_CacheVersion",
+    "DamageCategories.TR_DamageCategories_UpdatedAt",
+    "FacilityLocations.CT_FacilityLocations_CacheVersion",
+    "FacilityLocations.TR_FacilityLocations_UpdatedAt",
+    "MaintenanceRequestMaterials.CT_MaintenanceRequestMaterials_CacheVersion",
+    "MaintenanceRequestRevisions.CT_MaintenanceRequestRevisions_CacheVersion",
+    "MaintenanceRequestSkills.CT_MaintenanceRequestSkills_CacheVersion",
+    "MaintenanceRequests.CT_MaintenanceRequests_CacheVersion",
+    "MaintenanceRequests.TR_MaintenanceRequests_GuardLateDraft",
+    "MaintenanceRequests.TR_MaintenanceRequests_LogStatusHistory",
+    "MaintenanceRequests.TR_MaintenanceRequests_UpdatedAt",
+    "MaintenanceReviews.CT_MaintenanceReviews_CacheVersion",
+    "MaintenanceReviews.TR_MaintenanceReviews_ApplyCompleted",
+    "MaintenanceReviews.TR_MaintenanceReviews_LogStatusHistory",
+    "MaintenanceReviews.TR_MaintenanceReviews_SupersedeReassessment",
+    "MaintenanceReviews.TR_MaintenanceReviews_UpdatedAt",
+    "Materials.CT_Materials_CacheVersion",
+    "Materials.TR_Materials_UpdatedAt",
+    "Notifications.TR_Notifications_UpdatedAt",
+    "ProcurementClarifications.CT_ProcurementClarifications_CacheVersion",
+    "ProcurementClarifications.TR_ProcurementClarifications_UpdatedAt",
+    "ProcurementDocuments.CT_ProcurementDocuments_CacheVersion",
+    "ProcurementHandoffs.CT_ProcurementHandoffs_CacheVersion",
+    "ProcurementHandoffs.CT_ProcurementHandoffs_Route",
+    "ProcurementHandoffs.TR_ProcurementHandoffs_LogStatusHistory",
+    "ProcurementHandoffs.TR_ProcurementHandoffs_SyncState",
+    "ProcurementHandoffs.TR_ProcurementHandoffs_UpdatedAt",
+    "ProcurementOutcomes.CT_ProcurementOutcomes_CacheVersion",
+    "ProcurementOutcomes.CT_ProcurementOutcomes_Consistency",
+    "ProcurementOutcomes.TR_ProcurementOutcomes_UpdatedAt",
+    "ReportAssessmentHistory.CT_ReportAssessmentHistory_CacheVersion",
+    "ReportDuplicateCandidates.CT_ReportDuplicateCandidates_CacheVersion",
+    "ReportImages.CT_ReportImages_CacheVersion",
+    "ReportImages.CT_ReportImages_RequireImage",
+    "ReportLocationCorrections.CT_ReportLocationCorrections_CacheVersion",
+    "ReportStatusHistory.CT_ReportStatusHistory_CacheVersion",
+    "ReportVerifications.CT_ReportVerifications_CacheVersion",
+    "ReportVerifications.TR_ReportVerifications_RefreshCount",
+    "Reports.CT_Reports_CacheVersion",
+    "Reports.CT_Reports_RequireImage",
+    "Reports.TR_Reports_AdvanceAfterAgent",
+    "Reports.TR_Reports_GuardCancelledMutation",
+    "Reports.TR_Reports_LogStatusHistory",
+    "Reports.TR_Reports_SupersedeReassessment",
+    "Reports.TR_Reports_UpdatedAt",
+    "Skills.CT_Skills_CacheVersion",
+    "Skills.TR_Skills_UpdatedAt",
+    "SystemSettings.CT_SystemSettings_CacheVersion",
+    "Users.CT_Users_CacheVersion",
+    "Users.TR_Users_UpdatedAt",
+    "WorkOrderAssignments.CT_WorkOrderAssignments_CacheVersion",
+    "WorkOrderImages.CT_WorkOrderImages_CacheVersion",
+    "WorkOrderImages.CT_WorkOrderImages_RequireCompletionEvidence",
+    "WorkOrderMaterials.CT_WorkOrderMaterials_CacheVersion",
+    "WorkOrderPeople.CT_WorkOrderPeople_CacheVersion",
+    "WorkOrderUpdates.CT_WorkOrderUpdates_CacheVersion",
+    "WorkOrders.CT_WorkOrders_CacheVersion",
+    "WorkOrders.CT_WorkOrders_RequireCompletionEvidence",
+    "WorkOrders.CT_WorkOrders_RouteConsistency",
+    "WorkOrders.TR_WorkOrders_LogAssignment",
+    "WorkOrders.TR_WorkOrders_LogStatusHistory",
+    "WorkOrders.TR_WorkOrders_SyncReportRequest",
+    "WorkOrders.TR_WorkOrders_UpdatedAt",
+    "WorkflowActionItems.CT_WorkflowActionItems_CacheVersion",
+    "WorkflowActionItems.TR_WorkflowActionItems_UpdatedAt"
+  ],
+  "constraints": [
+    "AssessmentRegenerationJobs.AssessmentRegenerationJobs_CancelledBy_fkey|f",
+    "AssessmentRegenerationJobs.AssessmentRegenerationJobs_ReportId_fkey|f",
+    "AssessmentRegenerationJobs.AssessmentRegenerationJobs_RequestedBy_fkey|f",
+    "AssessmentRegenerationJobs.AssessmentRegenerationJobs_pkey|p",
+    "AssessmentRegenerationJobs.CK_AssessmentRegenerationJobs_Reason|c",
+    "AssessmentRegenerationJobs.CK_AssessmentRegenerationJobs_Status|c",
+    "AssessmentRegenerationJobs.UQ_AssessmentRegenerationJobs_Idempotency|u",
+    "AssistantDrafts.AssistantDrafts_UserId_fkey|f",
+    "AssistantDrafts.AssistantDrafts_pkey|p",
+    "AssistantDrafts.CK_AssistantDrafts_Body|c",
+    "AssistantDrafts.CK_AssistantDrafts_Kind|c",
+    "AssistantDrafts.CK_AssistantDrafts_Status|c",
+    "AssistantDrafts.UQ_AssistantDrafts_Idempotency|u",
+    "AssistantReminders.AssistantReminders_CancelledBy_fkey|f",
+    "AssistantReminders.AssistantReminders_CreatedBy_fkey|f",
+    "AssistantReminders.AssistantReminders_NotificationId_fkey|f",
+    "AssistantReminders.AssistantReminders_RecipientUserId_fkey|f",
+    "AssistantReminders.AssistantReminders_pkey|p",
+    "AssistantReminders.CK_AssistantReminders_Attempts|c",
+    "AssistantReminders.CK_AssistantReminders_Entity|c",
+    "AssistantReminders.CK_AssistantReminders_Message|c",
+    "AssistantReminders.CK_AssistantReminders_Status|c",
+    "AssistantReminders.UQ_AssistantReminders_Idempotency|u",
+    "AuditLogs.AuditLogs_ActorUserId_fkey|f",
+    "AuditLogs.AuditLogs_pkey|p",
+    "BuildingGeometryHistory.BuildingGeometryHistory_BuildingId_Revision_key|u",
+    "BuildingGeometryHistory.BuildingGeometryHistory_BuildingId_fkey|f",
+    "BuildingGeometryHistory.BuildingGeometryHistory_ChangedBy_fkey|f",
+    "BuildingGeometryHistory.BuildingGeometryHistory_pkey|p",
+    "Buildings.Buildings_Code_key|u",
+    "Buildings.Buildings_GeometryUpdatedBy_fkey|f",
+    "Buildings.Buildings_Name_key|u",
+    "Buildings.Buildings_pkey|p",
+    "Buildings.CK_Buildings_Geometry|c",
+    "Buildings.CT_Buildings_CacheVersion|t",
+    "CacheDomainVersions.CacheDomainVersions_Version_check|c",
+    "CacheDomainVersions.CacheDomainVersions_pkey|p",
+    "CategoryMaterialReferences.CK_CategoryMaterialReferences_Qty|c",
+    "CategoryMaterialReferences.CT_CategoryMaterialReferences_CacheVersion|t",
+    "CategoryMaterialReferences.CategoryMaterialReferences_CategoryId_fkey|f",
+    "CategoryMaterialReferences.CategoryMaterialReferences_MaterialId_fkey|f",
+    "CategoryMaterialReferences.CategoryMaterialReferences_pkey|p",
+    "CategoryMaterialReferences.UQ_CategoryMaterialReferences|u",
+    "CategorySkillRequirements.CK_CategorySkillRequirements_Level|c",
+    "CategorySkillRequirements.CT_CategorySkillRequirements_CacheVersion|t",
+    "CategorySkillRequirements.CategorySkillRequirements_CategoryId_fkey|f",
+    "CategorySkillRequirements.CategorySkillRequirements_SkillId_fkey|f",
+    "CategorySkillRequirements.CategorySkillRequirements_pkey|p",
+    "CategorySkillRequirements.UQ_CategorySkillRequirements|u",
+    "DamageCategories.CK_DamageCategories_DefaultUrgency|c",
+    "DamageCategories.CK_DamageCategories_Hours|c",
+    "DamageCategories.CT_DamageCategories_CacheVersion|t",
+    "DamageCategories.DamageCategories_Code_key|u",
+    "DamageCategories.DamageCategories_Name_key|u",
+    "DamageCategories.DamageCategories_pkey|p",
+    "FacilityLocations.CK_FacilityLocations_Type|c",
+    "FacilityLocations.CT_FacilityLocations_CacheVersion|t",
+    "FacilityLocations.FacilityLocations_BuildingId_fkey|f",
+    "FacilityLocations.FacilityLocations_pkey|p",
+    "FacilityLocations.UQ_FacilityLocations_Name|u",
+    "MaintenanceRequestMaterials.CK_MaintenanceRequestMaterials_Qty|c",
+    "MaintenanceRequestMaterials.CT_MaintenanceRequestMaterials_CacheVersion|t",
+    "MaintenanceRequestMaterials.MaintenanceRequestMaterials_MaintenanceRequestId_fkey|f",
+    "MaintenanceRequestMaterials.MaintenanceRequestMaterials_MaterialId_fkey|f",
+    "MaintenanceRequestMaterials.MaintenanceRequestMaterials_pkey|p",
+    "MaintenanceRequestRevisions.CK_MaintenanceRequestRevisions_No|c",
+    "MaintenanceRequestRevisions.CT_MaintenanceRequestRevisions_CacheVersion|t",
+    "MaintenanceRequestRevisions.MaintenanceRequestRevisions_CreatedBy_fkey|f",
+    "MaintenanceRequestRevisions.MaintenanceRequestRevisions_MaintenanceRequestId_fkey|f",
+    "MaintenanceRequestRevisions.MaintenanceRequestRevisions_pkey|p",
+    "MaintenanceRequestRevisions.UQ_MaintenanceRequestRevisions|u",
+    "MaintenanceRequestSkills.CK_MaintenanceRequestSkills_Level|c",
+    "MaintenanceRequestSkills.CT_MaintenanceRequestSkills_CacheVersion|t",
+    "MaintenanceRequestSkills.MaintenanceRequestSkills_MaintenanceRequestId_fkey|f",
+    "MaintenanceRequestSkills.MaintenanceRequestSkills_SkillId_fkey|f",
+    "MaintenanceRequestSkills.MaintenanceRequestSkills_pkey|p",
+    "MaintenanceRequestSkills.UQ_MaintenanceRequestSkills|u",
+    "MaintenanceRequestStatusHistory.MaintenanceRequestStatusHistory_ChangedBy_fkey|f",
+    "MaintenanceRequestStatusHistory.MaintenanceRequestStatusHistory_MaintenanceRequestId_fkey|f",
+    "MaintenanceRequestStatusHistory.MaintenanceRequestStatusHistory_pkey|p",
+    "MaintenanceRequests.CK_MaintenanceRequests_Estimates|c",
+    "MaintenanceRequests.CK_MaintenanceRequests_Status|c",
+    "MaintenanceRequests.CK_MaintenanceRequests_Urgency|c",
+    "MaintenanceRequests.CT_MaintenanceRequests_CacheVersion|t",
+    "MaintenanceRequests.MaintenanceRequests_AuthorizedBy_fkey|f",
+    "MaintenanceRequests.MaintenanceRequests_CreatedBy_fkey|f",
+    "MaintenanceRequests.MaintenanceRequests_EffectiveCategory_fkey|f",
+    "MaintenanceRequests.MaintenanceRequests_ReportId_fkey|f",
+    "MaintenanceRequests.MaintenanceRequests_ReportId_key|u",
+    "MaintenanceRequests.MaintenanceRequests_RequestNo_key|u",
+    "MaintenanceRequests.MaintenanceRequests_pkey|p",
+    "MaintenanceReviewStatusHistory.MaintenanceReviewStatusHistory_ChangedBy_fkey|f",
+    "MaintenanceReviewStatusHistory.MaintenanceReviewStatusHistory_MaintenanceReviewId_fkey|f",
+    "MaintenanceReviewStatusHistory.MaintenanceReviewStatusHistory_pkey|p",
+    "MaintenanceReviews.CK_MaintenanceReviews_Completed|c",
+    "MaintenanceReviews.CK_MaintenanceReviews_Decision|c",
+    "MaintenanceReviews.CK_MaintenanceReviews_Status|c",
+    "MaintenanceReviews.CK_MaintenanceReviews_Urgency|c",
+    "MaintenanceReviews.CT_MaintenanceReviews_CacheVersion|t",
+    "MaintenanceReviews.MaintenanceReviews_FinalCategory_fkey|f",
+    "MaintenanceReviews.MaintenanceReviews_MaintenanceRequestId_fkey|f",
+    "MaintenanceReviews.MaintenanceReviews_MaintenanceRequestId_key|u",
+    "MaintenanceReviews.MaintenanceReviews_ReportId_fkey|f",
+    "MaintenanceReviews.MaintenanceReviews_ReportId_key|u",
+    "MaintenanceReviews.MaintenanceReviews_ReviewedBy_fkey|f",
+    "MaintenanceReviews.MaintenanceReviews_pkey|p",
+    "Materials.CT_Materials_CacheVersion|t",
+    "Materials.Materials_Code_key|u",
+    "Materials.Materials_Name_key|u",
+    "Materials.Materials_pkey|p",
+    "Notifications.Notifications_UserId_fkey|f",
+    "Notifications.Notifications_pkey|p",
+    "OutboxEvents.CK_OutboxEvents_Attempts|c",
+    "OutboxEvents.CK_OutboxEvents_Status|c",
+    "OutboxEvents.CK_OutboxEvents_Transport|c",
+    "OutboxEvents.OutboxEvents_RecipientUserId_fkey|f",
+    "OutboxEvents.OutboxEvents_pkey|p",
+    "ProcurementClarifications.CK_ProcurementClarifications_Status|c",
+    "ProcurementClarifications.CT_ProcurementClarifications_CacheVersion|t",
+    "ProcurementClarifications.ProcurementClarifications_AnsweredBy_fkey|f",
+    "ProcurementClarifications.ProcurementClarifications_AskedByUserId_fkey|f",
+    "ProcurementClarifications.ProcurementClarifications_ProcurementHandoffId_fkey|f",
+    "ProcurementClarifications.ProcurementClarifications_pkey|p",
+    "ProcurementDocuments.CT_ProcurementDocuments_CacheVersion|t",
+    "ProcurementDocuments.ProcurementDocuments_ClarificationId_fkey|f",
+    "ProcurementDocuments.ProcurementDocuments_ProcurementHandoffId_fkey|f",
+    "ProcurementDocuments.ProcurementDocuments_UploadedBy_fkey|f",
+    "ProcurementDocuments.ProcurementDocuments_pkey|p",
+    "ProcurementHandoffStatusHistory.ProcurementHandoffStatusHistory_ChangedBy_fkey|f",
+    "ProcurementHandoffStatusHistory.ProcurementHandoffStatusHistory_ProcurementHandoffId_fkey|f",
+    "ProcurementHandoffStatusHistory.ProcurementHandoffStatusHistory_pkey|p",
+    "ProcurementHandoffs.CK_ProcurementHandoffs_PackageVersion|c",
+    "ProcurementHandoffs.CK_ProcurementHandoffs_Status|c",
+    "ProcurementHandoffs.CT_ProcurementHandoffs_CacheVersion|t",
+    "ProcurementHandoffs.CT_ProcurementHandoffs_Route|t",
+    "ProcurementHandoffs.ProcurementHandoffs_AcknowledgedBy_fkey|f",
+    "ProcurementHandoffs.ProcurementHandoffs_CompletedBy_fkey|f",
+    "ProcurementHandoffs.ProcurementHandoffs_HandoffNo_key|u",
+    "ProcurementHandoffs.ProcurementHandoffs_MaintenanceRequestId_fkey|f",
+    "ProcurementHandoffs.ProcurementHandoffs_MaintenanceRequestId_key|u",
+    "ProcurementHandoffs.ProcurementHandoffs_MaintenanceReviewId_fkey|f",
+    "ProcurementHandoffs.ProcurementHandoffs_MaintenanceReviewId_key|u",
+    "ProcurementHandoffs.ProcurementHandoffs_SubmittedBy_fkey|f",
+    "ProcurementHandoffs.ProcurementHandoffs_SubmittedRevisionId_fkey|f",
+    "ProcurementHandoffs.ProcurementHandoffs_pkey|p",
+    "ProcurementOutcomes.CK_ProcurementOutcomes_DurationCrew|c",
+    "ProcurementOutcomes.CK_ProcurementOutcomes_ExecutionType|c",
+    "ProcurementOutcomes.CK_ProcurementOutcomes_Lead|c",
+    "ProcurementOutcomes.CT_ProcurementOutcomes_CacheVersion|t",
+    "ProcurementOutcomes.CT_ProcurementOutcomes_Consistency|t",
+    "ProcurementOutcomes.ProcurementOutcomes_MaintenanceRequestId_fkey|f",
+    "ProcurementOutcomes.ProcurementOutcomes_MaintenanceRequestId_key|u",
+    "ProcurementOutcomes.ProcurementOutcomes_ProcurementHandoffId_fkey|f",
+    "ProcurementOutcomes.ProcurementOutcomes_ProcurementHandoffId_key|u",
+    "ProcurementOutcomes.ProcurementOutcomes_RecordedBy_fkey|f",
+    "ProcurementOutcomes.ProcurementOutcomes_ReferenceDocumentId_fkey|f",
+    "ProcurementOutcomes.ProcurementOutcomes_ResponsibleLeadUserId_fkey|f",
+    "ProcurementOutcomes.ProcurementOutcomes_pkey|p",
+    "RateLimitBuckets.RateLimitBuckets_Count_check|c",
+    "RateLimitBuckets.RateLimitBuckets_pkey|p",
+    "ReportAssessmentHistory.CT_ReportAssessmentHistory_CacheVersion|t",
+    "ReportAssessmentHistory.ReportAssessmentHistory_ReportId_fkey|f",
+    "ReportAssessmentHistory.ReportAssessmentHistory_pkey|p",
+    "ReportAssessmentHistory.UQ_ReportAssessmentHistory_Attempt|u",
+    "ReportDuplicateCandidates.CK_ReportDuplicateCandidates_NotSelf|c",
+    "ReportDuplicateCandidates.CK_ReportDuplicateCandidates_Status|c",
+    "ReportDuplicateCandidates.CT_ReportDuplicateCandidates_CacheVersion|t",
+    "ReportDuplicateCandidates.ReportDuplicateCandidates_CandidateReportId_fkey|f",
+    "ReportDuplicateCandidates.ReportDuplicateCandidates_ReviewedBy_fkey|f",
+    "ReportDuplicateCandidates.ReportDuplicateCandidates_SourceReportId_fkey|f",
+    "ReportDuplicateCandidates.ReportDuplicateCandidates_pkey|p",
+    "ReportDuplicateCandidates.UQ_ReportDuplicateCandidates|u",
+    "ReportImages.CT_ReportImages_CacheVersion|t",
+    "ReportImages.CT_ReportImages_RequireImage|t",
+    "ReportImages.ReportImages_ReportId_fkey|f",
+    "ReportImages.ReportImages_pkey|p",
+    "ReportLocationCorrections.CT_ReportLocationCorrections_CacheVersion|t",
+    "ReportLocationCorrections.ReportLocationCorrections_BuildingId_fkey|f",
+    "ReportLocationCorrections.ReportLocationCorrections_Lat_check|c",
+    "ReportLocationCorrections.ReportLocationCorrections_Lng_check|c",
+    "ReportLocationCorrections.ReportLocationCorrections_ReportId_fkey|f",
+    "ReportLocationCorrections.ReportLocationCorrections_Source_check|c",
+    "ReportLocationCorrections.ReportLocationCorrections_UpdatedBy_fkey|f",
+    "ReportLocationCorrections.ReportLocationCorrections_pkey|p",
+    "ReportStatusHistory.CK_ReportStatusHistory_Type|c",
+    "ReportStatusHistory.CT_ReportStatusHistory_CacheVersion|t",
+    "ReportStatusHistory.ReportStatusHistory_ChangedBy_fkey|f",
+    "ReportStatusHistory.ReportStatusHistory_ReportId_fkey|f",
+    "ReportStatusHistory.ReportStatusHistory_pkey|p",
+    "ReportVerifications.CT_ReportVerifications_CacheVersion|t",
+    "ReportVerifications.ReportVerifications_ReportId_fkey|f",
+    "ReportVerifications.ReportVerifications_UserId_fkey|f",
+    "ReportVerifications.ReportVerifications_pkey|p",
+    "ReportVerifications.UQ_ReportVerifications_User|u",
+    "Reports.CK_Reports_AgentStatus|c",
+    "Reports.CK_Reports_AiRawUrgency|c",
+    "Reports.CK_Reports_AiUrgency|c",
+    "Reports.CK_Reports_AnalysisStatus|c",
+    "Reports.CK_Reports_Certainty|c",
+    "Reports.CK_Reports_Counts|c",
+    "Reports.CK_Reports_FinalUrgency|c",
+    "Reports.CK_Reports_GpsLat|c",
+    "Reports.CK_Reports_GpsLng|c",
+    "Reports.CK_Reports_ScopeDecision|c",
+    "Reports.CK_Reports_Status|c",
+    "Reports.CT_Reports_CacheVersion|t",
+    "Reports.CT_Reports_RequireImage|t",
+    "Reports.Reports_LocationId_fkey|f",
+    "Reports.Reports_ParentReportId_fkey|f",
+    "Reports.Reports_ReportNo_key|u",
+    "Reports.Reports_ReporterId_fkey|f",
+    "Reports.Reports_ReviewedBy_fkey|f",
+    "Reports.Reports_pkey|p",
+    "Skills.CT_Skills_CacheVersion|t",
+    "Skills.Skills_Code_key|u",
+    "Skills.Skills_Name_key|u",
+    "Skills.Skills_pkey|p",
+    "SystemSettings.CT_SystemSettings_CacheVersion|t",
+    "SystemSettings.SystemSettings_UpdatedBy_fkey|f",
+    "SystemSettings.SystemSettings_pkey|p",
+    "UserAuthChallenges.UserAuthChallenges_AttemptsRemaining_check|c",
+    "UserAuthChallenges.UserAuthChallenges_Purpose_check|c",
+    "UserAuthChallenges.UserAuthChallenges_UserId_fkey|f",
+    "UserAuthChallenges.UserAuthChallenges_pkey|p",
+    "Users.CK_Users_Role|c",
+    "Users.CT_Users_CacheVersion|t",
+    "Users.Users_pkey|p",
+    "WorkOrderAssignments.CT_WorkOrderAssignments_CacheVersion|t",
+    "WorkOrderAssignments.WorkOrderAssignments_AssignedBy_fkey|f",
+    "WorkOrderAssignments.WorkOrderAssignments_ResponsibleLeadUserId_fkey|f",
+    "WorkOrderAssignments.WorkOrderAssignments_WorkOrderId_fkey|f",
+    "WorkOrderAssignments.WorkOrderAssignments_pkey|p",
+    "WorkOrderImages.CK_WorkOrderImages_Type|c",
+    "WorkOrderImages.CT_WorkOrderImages_CacheVersion|t",
+    "WorkOrderImages.CT_WorkOrderImages_RequireCompletionEvidence|t",
+    "WorkOrderImages.WorkOrderImages_CreatedBy_fkey|f",
+    "WorkOrderImages.WorkOrderImages_WorkOrderId_fkey|f",
+    "WorkOrderImages.WorkOrderImages_pkey|p",
+    "WorkOrderMaterials.CK_WorkOrderMaterials_Quantity|c",
+    "WorkOrderMaterials.CK_WorkOrderMaterials_Stage|c",
+    "WorkOrderMaterials.CT_WorkOrderMaterials_CacheVersion|t",
+    "WorkOrderMaterials.WorkOrderMaterials_MaterialId_fkey|f",
+    "WorkOrderMaterials.WorkOrderMaterials_RecordedBy_fkey|f",
+    "WorkOrderMaterials.WorkOrderMaterials_WorkOrderId_fkey|f",
+    "WorkOrderMaterials.WorkOrderMaterials_pkey|p",
+    "WorkOrderPeople.CT_WorkOrderPeople_CacheVersion|t",
+    "WorkOrderPeople.WorkOrderPeople_UserId_fkey|f",
+    "WorkOrderPeople.WorkOrderPeople_WorkOrderId_fkey|f",
+    "WorkOrderPeople.WorkOrderPeople_pkey|p",
+    "WorkOrderStatusHistory.WorkOrderStatusHistory_ChangedBy_fkey|f",
+    "WorkOrderStatusHistory.WorkOrderStatusHistory_WorkOrderId_fkey|f",
+    "WorkOrderStatusHistory.WorkOrderStatusHistory_pkey|p",
+    "WorkOrderUpdates.CK_WorkOrderUpdates_Progress|c",
+    "WorkOrderUpdates.CK_WorkOrderUpdates_Type|c",
+    "WorkOrderUpdates.CT_WorkOrderUpdates_CacheVersion|t",
+    "WorkOrderUpdates.WorkOrderUpdates_CreatedBy_fkey|f",
+    "WorkOrderUpdates.WorkOrderUpdates_WorkOrderId_fkey|f",
+    "WorkOrderUpdates.WorkOrderUpdates_pkey|p",
+    "WorkOrders.CK_WorkOrders_AssignmentMetadata|c",
+    "WorkOrders.CK_WorkOrders_CompletedMetadata|c",
+    "WorkOrders.CK_WorkOrders_CompletionMetadata|c",
+    "WorkOrders.CK_WorkOrders_ExecutionType|c",
+    "WorkOrders.CK_WorkOrders_Numeric|c",
+    "WorkOrders.CK_WorkOrders_ProcurementSource|c",
+    "WorkOrders.CK_WorkOrders_RouteType|c",
+    "WorkOrders.CK_WorkOrders_StartMetadata|c",
+    "WorkOrders.CK_WorkOrders_Status|c",
+    "WorkOrders.CT_WorkOrders_CacheVersion|t",
+    "WorkOrders.CT_WorkOrders_RequireCompletionEvidence|t",
+    "WorkOrders.CT_WorkOrders_RouteConsistency|t",
+    "WorkOrders.WorkOrders_AssignedBy_fkey|f",
+    "WorkOrders.WorkOrders_CompletedBy_fkey|f",
+    "WorkOrders.WorkOrders_CompletionSubmittedBy_fkey|f",
+    "WorkOrders.WorkOrders_CreatedBy_fkey|f",
+    "WorkOrders.WorkOrders_MaintenanceRequestId_fkey|f",
+    "WorkOrders.WorkOrders_MaintenanceRequestId_key|u",
+    "WorkOrders.WorkOrders_MaintenanceReviewId_fkey|f",
+    "WorkOrders.WorkOrders_MaintenanceReviewId_key|u",
+    "WorkOrders.WorkOrders_ProcurementOutcomeId_fkey|f",
+    "WorkOrders.WorkOrders_ProcurementOutcomeId_key|u",
+    "WorkOrders.WorkOrders_ReportId_fkey|f",
+    "WorkOrders.WorkOrders_ResponsibleLeadUserId_fkey|f",
+    "WorkOrders.WorkOrders_StartedBy_fkey|f",
+    "WorkOrders.WorkOrders_WorkOrderNo_key|u",
+    "WorkOrders.WorkOrders_pkey|p",
+    "WorkflowActionItems.CK_WorkflowActionItems_Priority|c",
+    "WorkflowActionItems.CK_WorkflowActionItems_Status|c",
+    "WorkflowActionItems.CT_WorkflowActionItems_CacheVersion|t",
+    "WorkflowActionItems.WorkflowActionItems_AssignedUserId_fkey|f",
+    "WorkflowActionItems.WorkflowActionItems_CompletedBy_fkey|f",
+    "WorkflowActionItems.WorkflowActionItems_pkey|p"
+  ],
+  "extensions": [
+    "pg_trgm",
+    "plpgsql"
+  ]
+}

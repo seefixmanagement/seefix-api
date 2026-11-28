@@ -1,7 +1,7 @@
 /**
  * Assessment work (initial report AI, completion AI) is queued in the database, never pushed to the Agent:
  * the API saves PENDING rows, the Agent claims them, seefix-worker's agent-retry job re-queues failures.
- * Interactive previews (maintenance request draft, procurement package, work order preview/review,
+ * Interactive previews (procurement package, work order preview/review,
  * clarification draft), the assistant's fact-only phrasing call and /health stay direct calls on purpose.
  */
 import test from "node:test";
@@ -16,7 +16,7 @@ test("the Agent client exposes no assessment trigger or status call", () => {
     assert.equal(agentClient[name], undefined, `${name} must not exist`);
   }
   assert.deepEqual(Object.keys(agentClient).sort(), [
-    "assistantRespond", "draftClarification", "generateMaintenanceRequest", "health", "previewInternalWorkOrder",
+    "assistantRespond", "draftClarification", "health", "previewInternalWorkOrder",
     "previewProcurementPackage", "previewProcurementWorkOrder", "reviewWorkOrder", "runMonitor",
   ]);
 });
@@ -31,6 +31,14 @@ test("assessment regeneration is queued in PostgreSQL; the assistant only calls 
   const assistant = src("services/assistant-service.js");
   assert.deepEqual([...assistant.matchAll(/agentClient\.(\w+)/g)].map((m) => m[1]), ["assistantRespond"]);
   assert.match(assistant, /INSERT INTO "dbo"\."AssessmentRegenerationJobs"/);
+});
+
+test("maintenance draft regeneration queues a PostgreSQL job without waiting for the Agent", () => {
+  const maintenance = src("routes/maintenance.js");
+  const route = maintenance.split('"/reports/:id/maintenance-request/regenerate"')[1].split('"/reports/:id/review"')[0];
+  assert.match(route, /INSERT INTO "dbo"\."MaintenanceRequestDraftJobs"/);
+  assert.match(route, /res\.status\(202\)/);
+  assert.doesNotMatch(route, /agentClient\./);
 });
 
 test("status routes answer from the database", () => {

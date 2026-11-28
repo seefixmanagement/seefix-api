@@ -39,6 +39,7 @@ const REQUIRED_TABLES = [
   "ReportStatusHistory",
 
   "MaintenanceRequests",
+  "MaintenanceRequestDraftJobs",
   "MaintenanceRequestSkills",
   "MaintenanceRequestMaterials",
   "MaintenanceRequestRevisions",
@@ -141,6 +142,9 @@ const CRITICAL_COLUMNS = {
 
     "AuthorizedBy",
     "AuthorizedAt",
+  ],
+  MaintenanceRequestDraftJobs: [
+    "ReportId", "Status", "AttemptCount", "ClaimedAt", "FinishedAt",
   ],
 
   MaintenanceReviews: [

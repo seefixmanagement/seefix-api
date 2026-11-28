@@ -1,20 +1,57 @@
-|-- .env
 |-- .env.example
+|-- .github
+    |-- workflows
+        |-- seefix-ci.yml
 |-- .gitignore
+|-- db
+    |-- contracts
+        |-- prod-20261017-plus-map.json
+    |-- migrations
+        |-- 2026-10-14-report-client-id.sql
+        |-- 2026-10-16-v2-cache-domain-versions.sql
+        |-- 2026-10-16-v2-rate-limits.sql
+        |-- 2026-10-16-v2-search-buildings.sql
+        |-- 2026-10-16-v2-workflow-assistant.sql
+        |-- 2026-10-17-report-map-location.sql
+        |-- 2026-11-29-maintenance-request-draft-jobs.sql
+        |-- rollback
+            |-- 2026-10-16-v2-cache-domain-versions.down.sql
+            |-- 2026-10-16-v2-rate-limits.down.sql
+            |-- 2026-10-16-v2-search-buildings.down.sql
+            |-- 2026-10-16-v2-workflow-assistant.down.sql
+            |-- 2026-10-17-report-map-location.down.sql
 |-- docs
     |-- API_ENDPOINTS.md
+    |-- ASYNC_MAINTENANCE_DRAFT_REGEN.md
     |-- IMPLEMENTATION_STATUS.md
+    |-- LOCAL_DB_SCHEMA_RECOVERY.md
+    |-- REALTIME_ROLLOUT.md
+    |-- ROLLOUT_2026-10.md
+    |-- SYSTEM_SETUP.md
+    |-- V2_ASSISTANT.md
+    |-- V2_CACHE_SYNC.md
+    |-- V2_MIGRATION_RUNBOOK.md
+    |-- V2_SEARCH_ANALYTICS_MAP.md
+    |-- V2_SECURITY.md
+    |-- VERCEL_DEPLOY.md
 |-- LICENSE
-|-- package-lock.json
+|-- nodemon.json
 |-- package.json
 |-- README.md
 |-- run_windows.bat
 |-- scripts
     |-- check-syntax.js
+    |-- outbox-dispatch.js
+    |-- preflight-local-schema.sql
     |-- rbac-acceptance.js
     |-- seed-rbac-users.js
+    |-- smoke-report-idempotency.js
+    |-- update-local-draft-jobs-5432.ps1
+    |-- upgrade-local-backend-schema.ps1
+    |-- upgrade-seefixdb-5432.ps1
+    |-- v2-migration-rehearsal.sh
+    |-- verify-backend-schema.js
     |-- verify-database-contract.js
-|-- seefix-api_export_node_20261008_124007.txt
 |-- server.js
 |-- src
     |-- agent-client.js
@@ -22,29 +59,92 @@
     |-- cloudinary.js
     |-- config.js
     |-- database.js
+    |-- direct-uploads.js
     |-- errors.js
     |-- middleware
         |-- auth.js
         |-- errors.js
+    |-- realtime
+        |-- channels.js
+        |-- dispatch-now.js
+        |-- outbox-dispatcher.js
+        |-- pusher-client.js
+        |-- role-channels.js
     |-- routes
         |-- admin-knowledge.js
         |-- admin.js
+        |-- analytics.js
+        |-- assistant.js
         |-- auth.js
+        |-- buildings.js
         |-- maintenance.js
         |-- notifications.js
         |-- procurement.js
+        |-- realtime.js
         |-- reference.js
         |-- reports.js
+        |-- search.js
+        |-- sync.js
+        |-- uploads.js
         |-- work-orders.js
+    |-- security
+        |-- policies.js
+        |-- rate-limit.js
     |-- services
+        |-- account-audit.js
+        |-- account-challenges.js
+        |-- account-email.js
+        |-- account-otp.js
+        |-- account-validation.js
+        |-- assistant-service.js
+        |-- campus-settings.js
+        |-- geo.js
         |-- notifications.js
         |-- procurement-service.js
+        |-- report-active-policy.js
+        |-- report-cancellation.js
+        |-- report-presentation.js
         |-- report-service.js
         |-- settings.js
         |-- work-order-service.js
+    |-- uploads.js
     |-- utils
         |-- materials.js
+        |-- pagination.js
 |-- tests
+    |-- account-security.test.js
+    |-- agent-queue-contract.test.js
+    |-- assistant.live.test.js
+    |-- assistant.test.js
     |-- backend-hardening.test.js
+    |-- cache-sync.live.test.js
     |-- contracts.test.js
+    |-- cors.test.js
+    |-- direct-uploads.test.js
+    |-- dispatch-now.test.js
+    |-- geo-search.test.js
+    |-- helpers
+        |-- require-test-db.js
+    |-- outbox-dispatcher.live.test.js
+    |-- outbox-dispatcher.test.js
+    |-- pre-migration.live.test.js
+    |-- rate-limit.test.js
+    |-- realtime-acl-parity.live.test.js
+    |-- realtime-availability.test.js
+    |-- realtime-channels.test.js
+    |-- realtime-role-channels.test.js
+    |-- report-active-policy.test.js
+    |-- report-client-id.live.test.js
+    |-- report-idempotency.test.js
+    |-- report-presentation.test.js
+    |-- require-test-db.test.js
+    |-- response-cache.test.js
+    |-- search-analytics-map.live.test.js
+    |-- security.live.test.js
+    |-- smoke-script.test.js
+    |-- upload-endpoints.test.js
+    |-- upload-lock.live.test.js
+    |-- vercel-app-entry.test.js
+    |-- vercel-entry.test.js
+    |-- web-admin-contract.test.js
 |-- vercel.json

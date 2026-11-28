@@ -351,6 +351,7 @@ export async function getReportDetail(reportId, user) {
   const [
     images,
     request,
+    draftJob,
     review,
     handoff,
     workOrder,
@@ -375,6 +376,13 @@ export async function getReportDetail(reportId, user) {
       `SELECT *
        FROM "dbo"."MaintenanceRequests"
        WHERE "ReportId"=$1`,
+      [reportId],
+    ),
+
+    query(
+      `SELECT "Id","Status","CreatedAt","FinishedAt"
+       FROM "dbo"."MaintenanceRequestDraftJobs"
+       WHERE "ReportId"=$1 ORDER BY "CreatedAt" DESC,"Id" DESC LIMIT 1`,
       [reportId],
     ),
 
@@ -444,6 +452,7 @@ export async function getReportDetail(reportId, user) {
     report: presentedReport,
     images: images.rows,
     maintenanceRequest: request.rows[0] || null,
+    maintenanceRequestDraftJob: draftJob.rows[0] || null,
     maintenanceReview: presentedReview,
     procurementHandoff: handoff.rows[0] || null,
     workOrder: workOrder.rows[0] || null,
