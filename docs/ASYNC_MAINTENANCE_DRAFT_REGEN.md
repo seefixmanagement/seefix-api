@@ -30,7 +30,7 @@ The old button held a browser request open until Ollama finished. Web Admin appl
 ## Deploy in this order
 
 1. Back up the current production PostgreSQL database.
-2. Run `db/migrations/2026-11-29-maintenance-request-draft-jobs.sql` **once against the production database** with `psql -X -v ON_ERROR_STOP=1 -f <full-path-to-file>`. It is additive and repeatable. Verify the database name and host before executing it. This migration has already been applied to the local PostgreSQL 16 `seefixdb` on port 5432; production has not been changed by this work.
+2. Run the standalone production DDL `db/migrations/2026-11-29-production-maintenance-request-draft-jobs.sql` **against the production database** with `psql -X -v ON_ERROR_STOP=1 -f <full-path-to-file>` or in pgAdmin's Query Tool. It is additive and repeatable. Verify the database name and host before executing it, then check that its final result is `READY` for the intended production database. The local PostgreSQL 16 `seefixdb` on port 5432 has already been updated; production has not been changed by this work.
 3. Deploy `seefix-agents` to the AI laptop and restart the `SeefixAgent` service from an elevated PowerShell window. Startup logs should show `[DRAFT WORKER] Started.` The separate Node `SeefixWorker` service does not need new code or configuration for this feature.
 4. Deploy `seefix-api`, then `seefix-web-admin`. Keep all three on the same PostgreSQL database.
 

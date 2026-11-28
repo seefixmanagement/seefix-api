@@ -14,6 +14,7 @@
         |-- 2026-10-16-v2-workflow-assistant.sql
         |-- 2026-10-17-report-map-location.sql
         |-- 2026-11-29-maintenance-request-draft-jobs.sql
+        |-- 2026-11-29-production-maintenance-request-draft-jobs.sql
         |-- rollback
             |-- 2026-10-16-v2-cache-domain-versions.down.sql
             |-- 2026-10-16-v2-rate-limits.down.sql
