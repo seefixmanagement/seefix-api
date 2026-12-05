@@ -389,7 +389,7 @@ router.post(
       }
 
       const handoff = await query(
-        `SELECT "Id"
+        `SELECT "Id", "Status"
          FROM "dbo"."ProcurementHandoffs"
          WHERE "Id"=$1`,
         [req.params.id],
@@ -403,8 +403,15 @@ router.post(
         );
       }
 
+      if (["COMPLETED", "CANCELLED"].includes(handoff.rows[0].Status)) {
+        throw new ApiError(409, "Finalized handoffs are read-only.", "INVALID_HANDOFF_STATE");
+      }
+
       const clarificationId =
         req.body?.clarificationId || null;
+      if (type === "CLARIFICATION_ATTACHMENT" && !clarificationId) {
+        throw new ApiError(400, "Select a clarification for this attachment.", "CLARIFICATION_REQUIRED");
+      }
 
       if (clarificationId) {
         const clarification = await query(
@@ -439,9 +446,17 @@ router.post(
         doc = uploaded;
       }
 
+      const allowedExtensions = /\.(pdf|docx?|xlsx?|pptx?|jpe?g|png|webp)$/i;
+      if (!fileName || !allowedExtensions.test(fileName)) {
+        throw new ApiError(415, "Unsupported document format.", "UNSUPPORTED_DOCUMENT_TYPE");
+      }
       const result = await withTransaction(
         req.user.id,
         async (client) => {
+          const locked = await client.query(`SELECT "Status" FROM "dbo"."ProcurementHandoffs" WHERE "Id"=$1 FOR UPDATE`, [req.params.id]);
+          if (!locked.rows[0] || ["COMPLETED", "CANCELLED"].includes(locked.rows[0].Status)) {
+            throw new ApiError(409, "Finalized handoffs are read-only.", "INVALID_HANDOFF_STATE");
+          }
           if (publicId) await lockUnusedUploads(client, [doc.public_id]);
           return client.query(
             `INSERT INTO "dbo"."ProcurementDocuments"
