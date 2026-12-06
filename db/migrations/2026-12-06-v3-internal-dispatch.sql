@@ -2,6 +2,16 @@
 -- durable reservations and conflict protection. No automatic execution on migration.
 BEGIN;
 SET LOCAL lock_timeout='5s';
+-- Install the constraint before inserting the service principal. A real
+-- deployment can have deferred constraint triggers on Users, and PostgreSQL
+-- rejects ALTER TABLE after an insert has queued such trigger events.
+DO $$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='dbo."Users"'::regclass AND conname='CK_V3SystemPrincipalDisabled') THEN
+  ALTER TABLE dbo."Users" ADD CONSTRAINT "CK_V3SystemPrincipalDisabled"
+  CHECK ("Id"<>'f3000000-0000-4000-8000-000000000001' OR ("IsActive" IS FALSE AND "Email"='seefix-v3-system@example.invalid' AND "PasswordHash"='!DISABLED-SYSTEM-PRINCIPAL!'));
+ END IF;
+END $$;
 INSERT INTO dbo."Users" ("Id","FullName","Email","PasswordHash","Role","IsActive","EmailVerificationRequired")
 VALUES ('f3000000-0000-4000-8000-000000000001','SEEFIX V3 Automation (system)','seefix-v3-system@example.invalid','!DISABLED-SYSTEM-PRINCIPAL!','WORKER',false,false)
 ON CONFLICT ("Id") DO NOTHING;
@@ -10,10 +20,6 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM dbo."Users" WHERE "Id"='f3000000-0000-4000-8000-000000000001'
  AND "IsActive" IS FALSE AND "Email"='seefix-v3-system@example.invalid' AND "PasswordHash"='!DISABLED-SYSTEM-PRINCIPAL!') THEN
   RAISE EXCEPTION 'V3 system principal conflicts with an existing account';
- END IF;
- IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='dbo."Users"'::regclass AND conname='CK_V3SystemPrincipalDisabled') THEN
-  ALTER TABLE dbo."Users" ADD CONSTRAINT "CK_V3SystemPrincipalDisabled"
-  CHECK ("Id"<>'f3000000-0000-4000-8000-000000000001' OR ("IsActive" IS FALSE AND "Email"='seefix-v3-system@example.invalid' AND "PasswordHash"='!DISABLED-SYSTEM-PRINCIPAL!'));
  END IF;
 END $$;
 CREATE TABLE IF NOT EXISTS dbo."V3AutomationControl" (
