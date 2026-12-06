@@ -223,7 +223,7 @@ test(
 
 
 test(
-  "Work Order assignment is human-dispatched and records assignment history",
+  "Human dispatch delegates to the shared service and records assignment history",
   () => {
     const source = read(
       "src/routes/work-orders.js",
@@ -238,9 +238,10 @@ test(
       source,
       /router\.post\("\/:id\/assign", ASSIGN_ROLES/,
     );
+    assert.match(source, /assignWorkOrder\(client,/);
 
     assert.match(
-      source,
+      read("src/services/work-order-assignment.js"),
       /INSERT INTO "dbo"\."WorkOrderAssignments"/,
     );
   },
