@@ -15,6 +15,7 @@ const migrations = [
   "2026-12-06-v3-workflow-queue.sql",
   "2026-12-06-v3-workflow-discovery.sql",
   "2026-12-06-v3-internal-dispatch.sql",
+  "2026-12-06-v3-external-dispatch.sql",
 ];
 const base = {
   Reports: "Id ReportNo Status AgentStatus ScopeDecision CreatedAt AiNeedsReview AiRecommendedUrgency AiCategory AgentAttemptCount RiskImmediateDanger RiskElectricalExposure RiskFireOrSmokeIndicator RiskStructuralInstabilityIndicator RiskActiveFlooding RiskBlockedAccessOrExit RiskPublicAccessExposure",
@@ -30,7 +31,8 @@ const base = {
   v_ReportPriorityLive: "Id LivePriorityScore",
 };
 const added = {
-  V3AutomationControl: "Id Mode InternalDispatchEnabled ApprovalReference ApprovedBy ExpiresAt Revision UpdatedAt",
+  V3ExternalDispatches: "Id WorkOrderId ProcurementOutcomeId JobId CoordinatorUserId AssignedAt DeliveryChannel Status DeliveryReference DeliveredBy DeliveredAt AcknowledgmentReference AcknowledgedBy AcknowledgedAt",
+  V3AutomationControl: "ExternalDispatchEnabled Id Mode InternalDispatchEnabled ApprovalReference ApprovedBy ExpiresAt Revision UpdatedAt",
   V3DispatchReservations: "Id WorkOrderId UserId JobId ReservedAt ReleasedAt",
   V3WorkflowJobs: "Facts Id TaskType EntityId RevisionKey Priority Status AvailableAt Attempts MaxAttempts LeaseOwner LeaseUntil LastReason CreatedAt UpdatedAt",
   V3PolicyVersions: "Version Status Rules CreatedAt",
