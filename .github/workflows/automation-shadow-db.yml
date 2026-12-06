@@ -157,3 +157,5 @@ jobs:
       - run: node tests/automation-shadow/procurement-hybrid.mjs
       - run: node tests/automation-shadow/knowledge.mjs
       - run: node tests/automation-shadow/action-exceptions.mjs
+
+      - run: node tests/automation-shadow/safety-triage.mjs

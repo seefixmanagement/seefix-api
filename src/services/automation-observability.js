@@ -22,15 +22,20 @@ export async function adviseJob(c,job,mode){
 // Text matches are explicitly unverified reporter-reported concerns, not model findings.
 export async function runSafetyOnce(c){
  if(!await operationalSchemaReady(c))return {status:"SCHEMA_NOT_READY",processed:0};
- const row=(await c.query(`WITH candidates AS (
- SELECT r."Id",r."ReportNo",
- CASE WHEN r."AgentStatus"='COMPLETED' AND (r."AiRecommendedUrgency"='Critical' OR r."RiskImmediateDanger" OR r."RiskElectricalExposure" OR r."RiskFireOrSmokeIndicator" OR r."RiskStructuralInstabilityIndicator" OR r."RiskActiveFlooding" OR r."RiskBlockedAccessOrExit") THEN 'ASSESSMENT_CRITICAL'
- WHEN r."Status" IN ('SUBMITTED','PENDING_REVIEW') AND COALESCE(r."Description",'')~*'(sparking|exposed live wire|smoke|fire alarm|ceiling collaps|wall collaps|blocked fire exit|flooding near electric)' THEN 'REPORTER_TEXT' END AS signal,
- md5(jsonb_build_array(r."Description",r."AgentAttemptCount",r."AiRecommendedUrgency",r."RiskImmediateDanger",r."RiskElectricalExposure",r."RiskFireOrSmokeIndicator",r."RiskStructuralInstabilityIndicator",r."RiskActiveFlooding",r."RiskBlockedAccessOrExit")::text) AS fingerprint,
- r."CreatedAt"
+ const row=(await c.query(`WITH reports AS (
+ SELECT r.*,
+ split_part(COALESCE(r."Description",''),'Supplemental AI image descriptions (DeepAI; unverified, not reporter statements):',1) AS reporter_text
  FROM dbo."Reports" r WHERE r."Status" NOT IN ('RESOLVED','CANCELLED','NO_ACTION','DUPLICATE')
- ) SELECT c.* FROM candidates c WHERE c.signal IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo."SafetyEscalations" s WHERE s."ReportId"=c."Id" AND s."Signal"=c.signal AND s."Fingerprint"=c.fingerprint)
- ORDER BY CASE c.signal WHEN 'ASSESSMENT_CRITICAL' THEN 0 ELSE 1 END,c."CreatedAt",c."Id" LIMIT 1`)).rows[0];
+ ), candidates AS (
+ SELECT r."Id",r."ReportNo",'ASSESSMENT_CRITICAL' AS signal,
+ md5(jsonb_build_array(r."AgentAttemptCount",r."AiRecommendedUrgency",r."RiskImmediateDanger",r."RiskElectricalExposure",r."RiskFireOrSmokeIndicator",r."RiskStructuralInstabilityIndicator",r."RiskActiveFlooding",r."RiskBlockedAccessOrExit")::text) AS fingerprint,r."CreatedAt"
+ FROM reports r WHERE r."AgentStatus"='COMPLETED' AND (r."AiRecommendedUrgency"='Critical' OR r."RiskImmediateDanger" OR r."RiskElectricalExposure" OR r."RiskFireOrSmokeIndicator" OR r."RiskStructuralInstabilityIndicator" OR r."RiskActiveFlooding" OR r."RiskBlockedAccessOrExit")
+ UNION ALL
+ SELECT r."Id",r."ReportNo",'REPORTER_TEXT',md5(r.reporter_text),r."CreatedAt"
+ FROM reports r WHERE r."Status" IN ('SUBMITTED','PENDING_REVIEW') AND r.reporter_text~*'(sparking|exposed live wire|smoke|fire alarm|ceiling collaps|wall collaps|blocked fire exit|blocked exit|flooding near electric|electric shock|gas leak|fallen power line|falling debris|collapsed stair|collapsed roof|unprotected drop)'
+ ) SELECT c.* FROM candidates c WHERE NOT EXISTS(SELECT 1 FROM dbo."SafetyEscalations" s WHERE s."ReportId"=c."Id" AND s."Signal"=c.signal AND s."Fingerprint"=c.fingerprint)
+ -- Oldest pending safety signal gets preference after two minutes.
+ ORDER BY CASE WHEN c."CreatedAt"<=clock_timestamp()-interval '2 minutes' THEN 0 WHEN c.signal='ASSESSMENT_CRITICAL' THEN 1 ELSE 2 END,c."CreatedAt",c."Id",c.signal LIMIT 1`)).rows[0];
  if(!row)return {status:"IDLE",processed:0};
  const saved=(await c.query(`INSERT INTO dbo."SafetyEscalations" ("ReportId","Signal","Fingerprint") VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING "Id"`,[row.Id,row.signal,row.fingerprint])).rows[0];
  if(!saved)return {status:"IDLE",processed:0};
