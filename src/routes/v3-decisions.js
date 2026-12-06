@@ -1,0 +1,40 @@
+import { Router } from "express";
+import { query,withTransaction } from "../database.js";
+import { ApiError } from "../errors.js";
+import { requireAuth,requireRoles } from "../middleware/auth.js";
+import { decisionSchemaReady,routingDecision,completionDecision,recordRoutingEvidence,createCompletionPolicy,revokeCompletionPolicy,recordCompletionSignoff } from "../services/v3-decisions.js";
+const router=Router();
+router.use(requireAuth,requireRoles("ADMIN","MAINTENANCE_SUPERVISOR","MAINTENANCE_STAFF"));
+const supervisor=requireRoles("ADMIN","MAINTENANCE_SUPERVISOR");
+async function requireSchema(c){if(!await decisionSchemaReady(c))throw new ApiError(503,"V3 decision schema is not installed.","V3_SCHEMA_NOT_READY");}
+router.get("/reports/:id",async(req,res,next)=>{try{
+ const proposal=await withTransaction(req.user.id,async c=>{await requireSchema(c);return routingDecision(c,req.params.id);});
+ res.set("Cache-Control","no-store");res.json({proposal});
+}catch(e){next(e);}});
+router.put("/reports/:id/evidence",supervisor,async(req,res,next)=>{try{
+ const evidence=await withTransaction(req.user.id,async c=>{await requireSchema(c);return recordRoutingEvidence(c,req.user.id,req.params.id,req.body??{});});
+ res.json({evidence});
+}catch(e){next(e);}});
+router.get("/work-orders/:id",async(req,res,next)=>{try{
+ const proposal=await withTransaction(req.user.id,async c=>{await requireSchema(c);return completionDecision(c,req.params.id);});
+ const inspectors=(await query(`SELECT "Id" AS id,"FullName" AS name FROM dbo."Users" WHERE "IsActive" AND "Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR') ORDER BY "FullName","Id"`)).rows;
+ res.set("Cache-Control","no-store");res.json({proposal,inspectors});
+}catch(e){next(e);}});
+router.put("/work-orders/:id/signoff",supervisor,async(req,res,next)=>{try{
+ const signoff=await withTransaction(req.user.id,async c=>{await requireSchema(c);return recordCompletionSignoff(c,req.user.id,req.params.id,req.body??{});});
+ res.json({signoff});
+}catch(e){next(e);}});
+router.get("/completion-policies",supervisor,async(_req,res,next)=>{try{
+ await requireSchema({query});
+ const items=(await query(`SELECT p.*,c."DefectCode",c."RequiredService" FROM dbo."V3CompletionPolicies" p JOIN dbo."V3CapabilityPolicies" c ON c."Id"=p."CapabilityPolicyId" ORDER BY p."Id" DESC LIMIT 300`)).rows;
+ res.set("Cache-Control","no-store");res.json({items});
+}catch(e){next(e);}});
+router.post("/completion-policies",supervisor,async(req,res,next)=>{try{
+ const policy=await withTransaction(req.user.id,async c=>{await requireSchema(c);return createCompletionPolicy(c,req.user.id,req.body??{});});
+ res.status(201).json({policy});
+}catch(e){next(e);}});
+router.delete("/completion-policies/:id",supervisor,async(req,res,next)=>{try{
+ const policy=await withTransaction(req.user.id,async c=>{await requireSchema(c);return revokeCompletionPolicy(c,req.user.id,req.params.id);});
+ res.json({policy});
+}catch(e){next(e);}});
+export default router;

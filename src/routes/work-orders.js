@@ -378,6 +378,10 @@ router.post(
         );
       const screening=await screenUploads(req.user,"completion-image",images,{declaredDigests:imagePublicIds==null?files.map(f=>createHash("sha256").update(f.buffer).digest("hex")):null});
       const row = await withTransaction(req.user.id, async (c) => {
+        await c.query("SELECT pg_advisory_xact_lock(83731006)");
+        const current=(await c.query('SELECT * FROM "dbo"."WorkOrders" WHERE "Id"=$1 FOR UPDATE',[wo.Id])).rows[0];
+        await workOrderAccess(wo.Id,req.user,{db:c});
+        if(current?.Status!=="IN_PROGRESS")throw new ApiError(409,"Completion can only be submitted from IN_PROGRESS.","INVALID_WORK_ORDER_STATE");
         if (imagePublicIds != null) await lockUnusedUploads(c, images.map((i) => i.public_id));
         await bindImageChecks(c,req.user,"completion-image",wo.Id,images,screening);
         for (const result of images) {
@@ -420,7 +424,7 @@ router.post(
         }
 
         const u = await c.query(
-          `UPDATE "dbo"."WorkOrders" SET "Status"='COMPLETION_SUBMITTED',"CompletionSubmittedBy"=$2,"CompletionSubmittedAt"=NOW(),"RepairNotes"=$3,"ActualLaborHours"=$4,"ActualCrewSize"=$5,"ActualDurationDays"=$6,"ActualMaterialsNotes"=$7,"CompletionAgentStatus"='PENDING',"CompletionAgentLastError"=NULL,"UpdatedAt"=NOW() WHERE "Id"=$1 RETURNING *`,
+          `UPDATE "dbo"."WorkOrders" SET "Status"='COMPLETION_SUBMITTED',"CompletionSubmittedBy"=$2,"CompletionSubmittedAt"=NOW(),"RepairNotes"=$3,"ActualLaborHours"=$4,"ActualCrewSize"=$5,"ActualDurationDays"=$6,"ActualMaterialsNotes"=$7,"CompletionAgentStatus"='PENDING',"CompletionAgentLastError"=NULL,"CompletionAgentCompletedAt"=NULL,"CompletionAgentClaimedAt"=NULL,"CompletionAgentClaimedBy"=NULL,"CompletionAgentStartedAt"=NULL,"CompletionVisualResult"=NULL,"CompletionAssessmentJson"=NULL,"UpdatedAt"=NOW() WHERE "Id"=$1 RETURNING *`,
           [
             wo.Id,
             req.user.id,

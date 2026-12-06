@@ -28,7 +28,7 @@ const base = {
   CategorySkillRequirements:"CategoryId SkillId MinimumProficiencyLevel IsRequired IsLeadSkill",
   Reports: "UpdatedAt AssessmentJson LocationId AiAnalysisCertainty Id ReportNo Status AgentStatus ScopeDecision CreatedAt AiNeedsReview AiRecommendedUrgency AiCategory AgentAttemptCount RiskImmediateDanger RiskElectricalExposure RiskFireOrSmokeIndicator RiskStructuralInstabilityIndicator RiskActiveFlooding RiskBlockedAccessOrExit RiskPublicAccessExposure",
   MaintenanceRequests: "Id ReportId Status EffectiveCategory RequiredService RequiredCapability ScopeOfWork",
-  WorkOrders: "CompletionSubmittedAt CompletionAssessmentJson Id WorkOrderNo ReportId CreatedAt Status ExecutionType RouteType ProcurementOutcomeId ResponsibleLeadUserId ResponsibleLeadName CompletionAgentStatus CompletionVisualResult CompletionAgentAttemptCount MaintenanceReviewId MaintenanceRequestId UpdatedAt PlannedStartAt PlannedLaborHours PlannedCrewSize",
+  WorkOrders: "CompletionSubmittedAt CompletionSubmittedBy CompletionAgentCompletedAt CompletionAssessmentJson Id WorkOrderNo ReportId CreatedAt Status ExecutionType RouteType ProcurementOutcomeId ResponsibleLeadUserId ResponsibleLeadName CompletionAgentStatus CompletionVisualResult CompletionAgentAttemptCount MaintenanceReviewId MaintenanceRequestId UpdatedAt PlannedStartAt PlannedLaborHours PlannedCrewSize",
   Users: "Id Role IsActive FullName Email PasswordHash EmailVerificationRequired DepartmentOrTrade",
   Skills: "Id IsActive",
   MaintenanceReviews: "Id Status Decision FinalUrgency",

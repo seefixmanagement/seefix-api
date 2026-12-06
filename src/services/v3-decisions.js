@@ -128,9 +128,10 @@ async function qualifiedInspector(c,w,id){
  // independently verified qualifications for every required/lead skill.
  if(!id||id===w.ResponsibleLeadUserId||id===w.CompletionSubmittedBy)return false;
  const r=await c.query(`SELECT 1 FROM dbo."Users" u WHERE u."Id"=$1 AND u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')
+ AND NOT EXISTS(SELECT 1 FROM dbo."WorkOrderPeople" p WHERE p."WorkOrderId"=$3 AND p."UserId"=u."Id")
  AND EXISTS(SELECT 1 FROM dbo."MaintenanceRequestSkills" s WHERE s."MaintenanceRequestId"=$2 AND s."IsLeadSkill")
  AND NOT EXISTS(SELECT 1 FROM dbo."MaintenanceRequestSkills" s WHERE s."MaintenanceRequestId"=$2 AND (s."IsRequired" OR s."IsLeadSkill") AND (s."SkillId" IS NULL OR s."MinimumProficiencyLevel" IS NULL OR NOT EXISTS(
- SELECT 1 FROM dbo."V3WorkerQualifications" q JOIN dbo."Users" v ON v."Id"=q."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') JOIN dbo."Skills" sk ON sk."Id"=q."SkillId" AND sk."IsActive" WHERE q."UserId"=u."Id" AND q."SkillId"=s."SkillId" AND q."Proficiency">=s."MinimumProficiencyLevel" AND q."RevokedAt" IS NULL AND q."ExpiresAt">clock_timestamp())))`,[id,w.MaintenanceRequestId]);
+ SELECT 1 FROM dbo."V3WorkerQualifications" q JOIN dbo."Users" v ON v."Id"=q."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') JOIN dbo."Skills" sk ON sk."Id"=q."SkillId" AND sk."IsActive" WHERE q."UserId"=u."Id" AND q."SkillId"=s."SkillId" AND q."Proficiency">=s."MinimumProficiencyLevel" AND q."RevokedAt" IS NULL AND q."ExpiresAt">clock_timestamp())))`,[id,w.MaintenanceRequestId,w.Id]);
  return r.rowCount===1;
 }
 export async function recordCompletionSignoff(c,actor,id,b){
@@ -158,11 +159,19 @@ export async function completionDecision(c,id,{lock=false,detectorVersion=proces
  const r=(await c.query(`SELECT * FROM dbo."Reports" WHERE "Id"=$1 ${lock?"FOR SHARE":""}`,[w.ReportId])).rows[0];
  const p=await completionPolicy(c,w);
  const before=await evidenceCount(c,"report-image",w.ReportId,detectorVersion),after=await evidenceCount(c,"completion-image",id,detectorVersion);
- const authentic=allPassed(before)&&allPassed(after);
+ const overlap=(await c.query(`SELECT 1 FROM dbo."V3ImageChecks" a JOIN dbo."V3ImageChecks" b ON a."Sha256"=b."Sha256" AND a."ProviderVersion"=b."ProviderVersion"
+ JOIN dbo."WorkOrderImages" i ON i."WorkOrderId"=$2 AND i."PublicId"=b."PublicId" AND i."Version"=b."AssetVersion"
+ JOIN dbo."WorkOrders" w ON w."Id"=i."WorkOrderId" AND i."CreatedAt">=w."CompletionSubmittedAt"
+ WHERE a."EntityId"=$1 AND a."Purpose"='report-image' AND b."EntityId"=$2 AND b."Purpose"='completion-image' AND a."Status"='PASS' AND b."Status"='PASS' LIMIT 1`,[w.ReportId,id])).rowCount>0;
+ const authentic=allPassed(before)&&allPassed(after)&&!overlap;
  const visual=visualFacts(w.CompletionAssessmentJson,w.CompletionVisualResult);
+ const contract=w.CompletionAssessmentJson?.evidence_contract;
+ const consistentContract=contract?.version==="v3-visual-evidence-1"&&w.CompletionAssessmentJson?.work_order_id===id&&w.CompletionAssessmentJson?.visual_result===w.CompletionVisualResult&&contract.before_count===1&&before.total===1&&contract.after_count===after.total&&contract.distinct_after_count===after.total&&Date.parse(contract.completion_submitted_at)===new Date(w.CompletionSubmittedAt).getTime()&&w.CompletionAgentCompletedAt&&new Date(w.CompletionAgentCompletedAt)>=new Date(w.CompletionSubmittedAt);
+ if(!consistentContract){visual.visualResult=null;visual.contradictions=true;}
  const facts={completionSubmitted:true,assessmentComplete:true,authenticityPassed:authentic,evidenceComplete:!!p&&after.total>=p.MinimumImages&&before.total>0,policyEligible:!!p,technicalSignoffSatisfied:false,...visual};
  const fallback=reason=>({...review(reason),sourceRevision:w.SourceRevision,facts,policy:p});
  if(!p)return fallback("No active scoped completion policy.");
+ if(!consistentContract)return fallback("Current-submission V3 visual evidence contract missing or mismatched; multi-before evidence requires review.");
  if(!authentic||!facts.evidenceComplete)return fallback("Current screened before/after evidence and minimum photo count required.");
  if(!r)return fallback("Original report missing.");
  const signoff=(await c.query(`SELECT s.* FROM dbo."V3CompletionSignoffs" s JOIN dbo."Users" u ON u."Id"=s."VerifiedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE s."WorkOrderId"=$1 AND s."SourceRevision"=$2 AND s."PolicyId"=$3 AND s."ExpiresAt">clock_timestamp()`,[id,w.SourceRevision,p.Id])).rows[0]??null;
