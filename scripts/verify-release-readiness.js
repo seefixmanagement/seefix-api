@@ -12,7 +12,7 @@ const flags=["InternalDispatchEnabled","ExternalDispatchEnabled","HybridDispatch
 export function summarizeControl(control){
  if(!control||!["MANUAL","SHADOW","ASSISTED","AUTONOMOUS"].includes(control.Mode)||flags.some(f=>typeof control[f]!=="boolean"))throw Error("Automation control is missing or incompatible.");
  const enabledPaths=flags.filter(f=>control[f]);
- const testGrantActive=!!control.TestExecution&&Date.parse(control.TestExecution.expiresAt)>Date.now();
+ const testGrantActive=control.TestExecution!=null;
  return {mode:control.Mode,enabledPaths,autonomousOff:control.Mode!=="AUTONOMOUS"&&enabledPaths.length===0&&!testGrantActive,...(testGrantActive?{testGrantActive:true}:{})};
 }
 export async function collectReadiness(c){

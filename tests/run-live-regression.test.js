@@ -42,3 +42,8 @@ test("invalid destination or expectation is rejected before any network request"
  await assert.rejects(runLiveRegression({cases:sample,...auth,origin:"https://example.invalid",fetcher:()=>{throw Error("must not fetch")}}),/Unexpected origin/);
  assert.throws(()=>validateCases([{...sample[0],expected:{status:"PENDING_REVIEW",bogus:true}}]),/supported assertions/);
 });
+
+test("an installed scoped grant is not plain shadow regression",async()=>{
+ const result=await runLiveRegression({cases:sample,...auth,fetcher:async(url,opts)=>url.endsWith("/control")&&opts.headers.Authorization==="Bearer admin"?{status:200,json:async()=>({control:{Mode:"SHADOW",RoutingEnabled:false,InternalDispatchEnabled:false,ExternalDispatchEnabled:false,HybridDispatchEnabled:false,CompletionEnabled:false,TestExecution:{expiresAt:new Date(Date.now()+60000).toISOString()}},machineExecutionAvailable:true})}:mockFetch(url,opts)});
+ assert.equal(result.allLiveAssertionsPassed,false);
+});

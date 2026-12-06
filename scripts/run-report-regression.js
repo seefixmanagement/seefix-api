@@ -55,7 +55,7 @@ export async function runReportRegression({cases,admin,reporter,fetcher=fetch,ma
  add("Dedicated Admin and Reporter authenticated",true);
  async function shadow(){
   const c=await request("/api/automation/workflow/control",{token:a.token});
-  return c.status===200&&c.body?.control?.Mode==="SHADOW"&&["RoutingEnabled","InternalDispatchEnabled","ExternalDispatchEnabled","HybridDispatchEnabled","CompletionEnabled"].every(k=>c.body.control[k]===false);
+  return c.status===200&&c.body?.control?.Mode==="SHADOW"&&["RoutingEnabled","InternalDispatchEnabled","ExternalDispatchEnabled","HybridDispatchEnabled","CompletionEnabled"].every(k=>c.body.control[k]===false)&&c.body.control.TestExecution==null;
  }
  async function noActive(){
   const active=await request("/api/reports/my/active",{token:r.token});

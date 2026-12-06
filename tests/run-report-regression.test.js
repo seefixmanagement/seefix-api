@@ -83,3 +83,9 @@ test("unexpected signed upload destination is rejected before transferring any p
  const result=await runReportRegression({...options,cases:[{...testCase,transport:"direct"}],fetcher});
  assert.equal(result.allPassed,false);assert.equal(transfers,0);assert.equal(f.state().created,false);assert.equal(f.state().cancelled,false);
 });
+
+test("installed scoped grant stops ordinary report submission",async()=>{
+ const f=mockScenario();
+ const result=await runReportRegression({...options,fetcher:async(url,opts)=>url.endsWith("/control")?{status:200,json:async()=>({control:{Mode:"SHADOW",RoutingEnabled:false,InternalDispatchEnabled:false,ExternalDispatchEnabled:false,HybridDispatchEnabled:false,CompletionEnabled:false,TestExecution:{expiresAt:new Date(Date.now()+60000).toISOString()}}})}:f.mock(url,opts)});
+ assert.equal(result.allPassed,false);assert.equal(f.state().created,false);assert.equal(f.state().cancelled,false);
+});

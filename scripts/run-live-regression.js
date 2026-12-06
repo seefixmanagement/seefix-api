@@ -53,7 +53,7 @@ export async function runLiveRegression({cases,admin,reporter,origin="https://se
  else{
   const control=await request("/api/automation/workflow/control",{token:at});
   const flags=["RoutingEnabled","InternalDispatchEnabled","ExternalDispatchEnabled","HybridDispatchEnabled","CompletionEnabled"];
-  check("SHADOW mode with all autonomous execution paths disabled",control.status===200&&control.json?.control?.Mode==="SHADOW"&&flags.every(k=>control.json.control[k]===false),{http:control.status,mode:control.json?.control?.Mode??null});
+  check("SHADOW mode with all autonomous execution paths disabled",control.status===200&&control.json?.control?.Mode==="SHADOW"&&flags.every(k=>control.json.control[k]===false)&&control.json.control.TestExecution==null,{http:control.status,mode:control.json?.control?.Mode??null});
   check("Automation machine endpoint configured",control.status===200&&control.json?.machineExecutionAvailable===true);
   for(const path of ["/api/automation/workflow/control","/api/automation/workflow/jobs","/api/automation/decisions/reports/"+cases[0].id]){
    const deny=await request(path,{token:rt});check("Reporter denied "+path.split("/").slice(3,5).join("/"),deny.status===403,{http:deny.status});
