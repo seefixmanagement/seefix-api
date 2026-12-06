@@ -144,3 +144,21 @@ Routing proposals include advisory planning (routeCandidate, nextAction, blockin
 ### Single consolidated CI regression
 
 Use the **SEEFIX consolidated regression** workflow in Actions (Run workflow, main), or from an already authenticated GitHub CLI: `gh workflow run full-regression.yml --ref main`. The workflow reuses the existing API, PostgreSQL mutation and pinned cross-component suites in parallel, fails if any suite fails or is skipped, and never connects to live Neon. Disposable CI fixtures do not require an owner-created environment. Live checks remain separate: `npm run regression:live`. These commands are complementary; neither authorizes global autonomous activation. Login requests update normal LastLoginAt metadata, but the live runner makes no business-record mutations.
+
+### Automated real report submission and assessment
+
+Use a dedicated existing local test reporter with **no active report**; the script refuses to submit if the account has an active record and never cancels it. An existing test report can be observed with regression:live instead. No extra database is required. Supply a private manifest, reviewed original images under its directory, the local test credentials described above, and both explicit flags:
+
+```powershell
+npm.cmd run regression:reports -- --case-file C:\private\report-cases.json --approved-image-transfer --cancel-created
+```
+
+Example manifest (review labels independently; do not fabricate image provenance):
+```json
+[
+  {"name":"routine-direct","transport":"direct","images":["images/routine.jpg"],"approvedForTransfer":true,"building":"Example registered building","description":"Describe visible maintenance issue","expectedMinUrgency":"Low"},
+  {"name":"safety-multipart","transport":"multipart","images":["images/safety.jpg"],"approvedForTransfer":true,"building":"Example registered building","description":"Describe visible safety issue","expectedMinUrgency":"High","expectedSafetySignal":"ASSESSMENT_CRITICAL"}
+]
+```
+
+The runner checks SHADOW and all execution switches off, submits one case at a time through the actual API, waits for the Rust assessment, checks urgency/category/attachments, records available database and wall times, and cancels only its own revision-identified unreviewed reports using exact reporter/clientReportId/description checks. It stops on failure, never fabricates approvals or changes work orders, and does not erase cancelled history or notifications. Signed uploads use the existing Cloudinary cleanup for unclaimed assets. Multipart fixtures are capped at 3 MiB total for Vercel; use direct upload for larger sets. The reporter must have no active report; do not cancel unrelated reports to satisfy preflight. A lost connection or interrupted process may require inspection of the saved journal. Real dispatch, actual external delivery, qualified physical inspection and autonomous completion are not tested by this runner; the disposable CI mutation suites exercise their software contracts.

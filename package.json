@@ -16,7 +16,8 @@
     "test:hardening": "node --test tests/backend-hardening.test.js",
     "test:rbac": "node scripts/rbac-acceptance.js",
     "outbox:dispatch": "node scripts/outbox-dispatch.js",
-    "regression:live": "node scripts/run-live-regression.js"
+    "regression:live": "node scripts/run-live-regression.js",
+    "regression:reports": "node scripts/run-report-regression.js"
   },
   "dependencies": {
     "@vercel/functions": "^3.9.11",
