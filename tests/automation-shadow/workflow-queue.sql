@@ -22,6 +22,17 @@ BEGIN
  SELECT * INTO a FROM dbo."AutomationClaimWorkflowJob"('fixture-c',30);
  IF a."Id" IS DISTINCT FROM hi OR a."Attempts"<>2 THEN RAISE EXCEPTION 'Recovery claim failed'; END IF;
  IF NOT dbo."AutomationFinishWorkflowJob"(hi,'fixture-c',2,'COMPLETED','fixture result') THEN RAISE EXCEPTION 'Finish failed'; END IF;
+ -- A long-waiting eligible routine job must beat a fresh high-priority job,
+ -- but a delayed retry must never become eligible merely due to creation age.
+ INSERT INTO dbo."AutomationWorkflowJobs" ("TaskType","EntityId","RevisionKey","Priority","AvailableAt","CreatedAt")
+ VALUES ('ROUTING','90000000-0000-0000-0000-000000000003','aged',1,now()-interval '16 minutes',now()-interval '16 minutes') RETURNING "Id" INTO lo;
+ INSERT INTO dbo."AutomationWorkflowJobs" ("TaskType","EntityId","RevisionKey","Priority") VALUES ('DISPATCH','90000000-0000-0000-0000-000000000004','fresh',100) RETURNING "Id" INTO hi;
+ INSERT INTO dbo."AutomationWorkflowJobs" ("TaskType","EntityId","RevisionKey","Priority","AvailableAt","CreatedAt","Status") VALUES ('ROUTING','90000000-0000-0000-0000-000000000005','delayed',1000,now()+interval '1 hour',now()-interval '1 day','RETRY_SCHEDULED');
+ SELECT * INTO a FROM dbo."AutomationClaimWorkflowJob"('aged-worker',30);
+ IF a."Id" IS DISTINCT FROM lo THEN RAISE EXCEPTION 'Aged eligible job starved'; END IF;
+ SELECT * INTO b FROM dbo."AutomationClaimWorkflowJob"('fresh-worker',30);
+ IF b."Id" IS DISTINCT FROM hi THEN RAISE EXCEPTION 'Fresh priority or retry eligibility failed'; END IF;
+ IF EXISTS(SELECT 1 FROM dbo."AutomationClaimWorkflowJob"('none',30)) THEN RAISE EXCEPTION 'Delayed retry claimed'; END IF;
 END;
-$$;
+$;
 ROLLBACK;

@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: erwin-io/seefix-agents-rust
-          ref: f94b0e1528b6e6b5ca01f5af89248e26c5930746
+          ref: 00f069dd935c99450360dc7a35d6533dd4c25aee
           path: .ci-rust
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020

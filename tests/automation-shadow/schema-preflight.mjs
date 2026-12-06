@@ -8,7 +8,7 @@ try{
  const counts=async()=> (await c.query(`SELECT count(*)::integer AS n FROM information_schema.columns WHERE table_schema='dbo'`)).rows[0].n;
  const before=await counts(),r=await inspectAutomation(c);
  assert.equal(r.baseCompatible,true,JSON.stringify(r.missingBase));
- assert.equal(r.manifestMigrations,12);
+ assert.equal(r.manifestMigrations,13);
  if(process.argv[2]==="before"){assert.ok(r.missingAutomation.length>0);assert.ok(r.missingFunctions.length>0);}
  else if(process.argv[2]==="after"){
   assert.deepEqual(r.missingAutomation,[]);assert.deepEqual(r.missingFunctions,[]);

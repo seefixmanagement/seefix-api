@@ -23,6 +23,7 @@ const migrations = [
   "2026-12-06-automation-hybrid-dispatch.sql",
   "2026-12-06-automation-observability.sql",
   "2026-12-06-automation-knowledge.sql",
+  "2026-12-07-automation-workflow-aging.sql",
 ];
 const base = {
   ReportImages:"Id ReportId CloudinaryAssetId PublicId Version CreatedAt",
@@ -86,7 +87,7 @@ export async function inspectAutomation(c){
     await c.query("SET LOCAL statement_timeout='15s'");
     const missingBase=await missingColumns(c,base);
     const missingAutomation=await missingColumns(c,added);
-    const requiredFunctions=[`dbo."AutomationRunShadowOnce"()`,`dbo."AutomationClaimWorkflowJob"(text,integer)`,`dbo."AutomationFinishWorkflowJob"(bigint,text,integer,text,text)`,`dbo."AutomationDiscoverWorkflowJobs"()`,`dbo."AutomationEvaluateWorkflowJob"(bigint,text,integer)`,`dbo."AutomationCompletionRevision"(uuid)`,`dbo."AutomationPublicKnowledgeReferences"(text)`,`dbo."AutomationVerifiedHistoricalReferenceCount"(text)`];
+    const requiredFunctions=[`dbo."AutomationRunShadowOnce"()`,`dbo."AutomationClaimWorkflowJob"(text,integer)`,`dbo."AutomationWorkflowAgeRank"(timestamp with time zone,timestamp with time zone)`,`dbo."AutomationFinishWorkflowJob"(bigint,text,integer,text,text)`,`dbo."AutomationDiscoverWorkflowJobs"()`,`dbo."AutomationEvaluateWorkflowJob"(bigint,text,integer)`,`dbo."AutomationCompletionRevision"(uuid)`,`dbo."AutomationPublicKnowledgeReferences"(text)`,`dbo."AutomationVerifiedHistoricalReferenceCount"(text)`];
     const f=await c.query("SELECT name FROM unnest($1::text[]) AS n(name) WHERE to_regprocedure(name) IS NULL",[requiredFunctions]);
     const result={baseCompatible:missingBase.length===0,missingBase,missingAutomation,missingFunctions:f.rows.map(x=>x.name),legacyObjects:await legacyAutomationObjects(c),manifestMigrations:migrations.length};
     await c.query("ROLLBACK");return result;
@@ -123,7 +124,8 @@ export async function applyAutomation(c) {
     const fn=await c.query(`SELECT to_regprocedure('dbo."AutomationRunShadowOnce"()') IS NOT NULL AS ready`);
     if(!fn.rows[0].ready) throw Error("Shadow function not installed.");
     const queue=await c.query(`SELECT to_regprocedure('dbo."AutomationClaimWorkflowJob"(text,integer)') IS NOT NULL
-       AND to_regprocedure('dbo."AutomationFinishWorkflowJob"(bigint,text,integer,text,text)') IS NOT NULL AS ready`);
+       AND to_regprocedure('dbo."AutomationFinishWorkflowJob"(bigint,text,integer,text,text)') IS NOT NULL
+       AND to_regprocedure('dbo."AutomationWorkflowAgeRank"(timestamp with time zone,timestamp with time zone)') IS NOT NULL AS ready`);
     if(!queue.rows[0].ready) throw Error("Workflow queue functions not installed.");
     const discovery=await c.query(`SELECT to_regclass('dbo."AutomationWorkflowCandidates"') IS NOT NULL
        AND to_regprocedure('dbo."AutomationDiscoverWorkflowJobs"()') IS NOT NULL
