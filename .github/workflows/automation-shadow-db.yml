@@ -22,6 +22,7 @@ on:
       - 'src/services/automation-observability.js'
       - 'src/services/automation-hybrid-dispatch.js'
       - 'src/services/automation-decisions.js'
+      - 'src/services/automation-routing-planning.js'
       - 'src/services/maintenance-decisions.js'
       - 'src/services/procurement-service.js'
       - 'src/services/work-order-service.js'
@@ -40,6 +41,7 @@ on:
       - 'scripts/verify-release-readiness.js'
       - 'tests/automation-shadow/**'
       - '.github/workflows/automation-shadow-db.yml'
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
@@ -62,6 +64,7 @@ on:
       - 'src/services/automation-observability.js'
       - 'src/services/automation-hybrid-dispatch.js'
       - 'src/services/automation-decisions.js'
+      - 'src/services/automation-routing-planning.js'
       - 'src/services/maintenance-decisions.js'
       - 'src/services/procurement-service.js'
       - 'src/services/work-order-service.js'

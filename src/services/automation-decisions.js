@@ -1,4 +1,5 @@
 import { ApiError } from "../errors.js";
+import { buildRoutingPlan,planningReason } from "./automation-routing-planning.js";
 import { evaluatePolicy,POLICY } from "./automation-policy.js";
 import { activePolicy,retrieveCapability } from "./automation-policy-governance.js";
 import { reviewReportInTransaction,completeWorkOrderInTransaction,reworkWorkOrderInTransaction } from "./maintenance-decisions.js";
@@ -69,11 +70,20 @@ export async function routingDecision(c,id,{lock=false,detectorVersion=process.e
  if(!r||r.Status!=="PENDING_REVIEW"||r.AgentStatus!=="COMPLETED")return review("Report is no longer awaiting assessed routing.");
  const e=await currentRoutingEvidence(c,r),m=await draftFor(c,id,lock);
  const matrix=await activePolicy(c);
- if(!matrix)return {...review("No active institutional matrix."),sourceRevision:r.SourceRevision};
  const authentic=allPassed(await evidenceCount(c,"report-image",id,detectorVersion));
  const safe=lowRisk(r);
  const facts={assessmentComplete:true,safetyReviewRequired:!safe,authenticityPassed:authentic,facilityIssue:r.ScopeDecision==="Facility Issue",requestReady:m?.Status==="DRAFT"};
- const fallback=reason=>({...review(reason),sourceRevision:r.SourceRevision,facts,evidence:e});
+ // A route candidate is advisory even when safety/authenticity prevents execution.
+ // Never infer institutional capability from free-text model output or a missing policy.
+ const independentDisposition=["DUPLICATE_VERIFIED","NO_ACTION_VERIFIED"].includes(e?.Kind);
+ const canPlan=!!matrix&&facts.facilityIssue&&facts.requestReady&&!!r.LocationId&&r.AiAnalysisCertainty==="High"&&!independentDisposition;
+ const match=canPlan?await retrieveCapability(c,{category:r.AiCategory,requiredService:m.RequiredService,requiredCapability:m.RequiredCapability}):null;
+ const cap=match?.capability;
+ const scopeVerified=!!cap&&m.EffectiveCategory===r.AiCategory&&!!text(m.ScopeOfWork,10000)&&(cap.ExactScopeOfWork===m.ScopeOfWork||e?.Kind==="SCOPE_CONFIRMED");
+ const potentialDuplicate=canPlan?await knownDuplicate(c,r):false;
+ const planning=buildRoutingPlan({...facts,knownLocation:!!r.LocationId,certaintyHigh:r.AiAnalysisCertainty==="High",matrixActive:!!matrix,matchedRoute:cap?.Route,scopeVerified,independentDisposition,potentialDuplicate});
+ const fallback=reason=>({...review(reason),sourceRevision:r.SourceRevision,facts,evidence:e,planning});
+ if(!matrix)return fallback("No active institutional matrix.");
  if(!authentic)return fallback("Original report evidence has no complete current server screening.");
  // Do not treat an uncertain, dangerous or critical report as routine/no-action.
  if(!safe)return fallback("Safety or assessment uncertainty requires authorized human review.");
@@ -89,16 +99,14 @@ export async function routingDecision(c,id,{lock=false,detectorVersion=process.e
   body={decisionReason:"Independent no-action and hidden-hazard verification: "+e.EvidenceReference};
  }else{
   if(!facts.facilityIssue||!facts.requestReady||!r.LocationId||r.AiAnalysisCertainty!=="High")return fallback("High-certainty assessed facility issue, known location and prepared draft are required.");
-  if(await knownDuplicate(c,r))return fallback("Possible active duplicate needs review.");
-  const match=await retrieveCapability(c,{category:r.AiCategory,requiredService:m.RequiredService,requiredCapability:m.RequiredCapability});
+  if(potentialDuplicate)return fallback("Possible active duplicate needs review.");
   if(!match)return fallback("No exact active capability policy for the prepared request.");
-  const cap=match.capability;
-  if(m.EffectiveCategory!==r.AiCategory||!text(m.ScopeOfWork,10000)||!(cap.ExactScopeOfWork===m.ScopeOfWork||e?.Kind==="SCOPE_CONFIRMED"))return fallback("Approved exact scope or independent scope-condition verification required.");
+  if(!scopeVerified)return fallback("Approved exact scope or independent scope-condition verification required.");
   Object.assign(facts,{duplicateConfirmed:false,procurementRequired:cap.Route==="PROCUREMENT",internalCapabilityVerified:cap.Route==="INTERNAL"});
   body={decisionReason:"Approved capability "+cap.Id+": "+cap.ScopeReference,notes:"Automation scope: "+(e?.EvidenceReference??"exact approved scope")};
  }
  const decision=evaluatePolicy("ROUTING",facts);
- return {...decision,body:{...body,decision:decision.action},sourceRevision:r.SourceRevision,evidence:e};
+ return {...decision,body:{...body,decision:decision.action},sourceRevision:r.SourceRevision,evidence:e,planning};
 }
 export async function createCompletionPolicy(c,actor,b){
  await supervisor(c,actor);
@@ -192,7 +200,7 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=pro
  const allowed=routing?["INTERNAL","PROCUREMENT","NO_ACTION","DUPLICATE"]:["COMPLETE","REWORK"];
  const candidate=(await c.query('SELECT 1 FROM dbo."AutomationWorkflowCandidates" WHERE task=$1 AND entity=$2 AND revision=$3',[job.TaskType,job.EntityId,job.RevisionKey])).rows[0];
  if(!candidate)return {status:"SUPERSEDED",reason:"Source revision changed; no action taken."};
- if(!allowed.includes(proposal.action))return {status:"HUMAN_REVIEW_REQUIRED",reason:proposal.reason};
+ if(!allowed.includes(proposal.action))return {status:"HUMAN_REVIEW_REQUIRED",reason:planningReason(proposal).slice(0,1000)};
  if(routing&&["INTERNAL","PROCUREMENT"].includes(proposal.action)){
   const setting=proposal.action==="INTERNAL"?"AutoCreateInternalWorkOrderAfterReview":"AutoCreateProcurementHandoffAfterReview";
   if(!settingBool(await getSetting(c,setting,true),true))return {status:"HUMAN_REVIEW_REQUIRED",reason:"Existing downstream creation setting is disabled."};

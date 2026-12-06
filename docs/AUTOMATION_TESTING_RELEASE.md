@@ -7,12 +7,12 @@ Resource readiness (02.05) is implemented through the existing authorized superv
 
 ## Before the one-time owner setup
 - Review the CI-verified candidate commits for all five repositories. Keep production autonomous switches off.
-- Obtain an isolated current-schema test database, test-only accounts and explicit demo policy/operational records. Do not seed fictional records into live campus data.
+- Use the existing single development/test Neon environment; no additional database branch or deployment is required. Disposable CI fixtures remain separate. Live demo records must be explicitly identified; do not represent fixture qualifications or policies as institutional facts.
 - From the API repository, inspect the selected database without modification:
-  `node scripts/update-database.js --env-file <isolated-env-file> --check-only`
+  `node scripts/update-database.js --check-only`
   The output reports missing base columns, Automation columns and key functions. A compatible base is not a proof of complete live-schema parity. No database password is printed.
-- In the isolated environment only, run the same updater with the exact confirmed target, without --check-only. It applies the 12 released migrations together. Check again after applying.
-- Configure the real detector and shared machine execution key in API/Worker environment during the consolidated setup. No credential in mobile/web. A mock detector is acceptable only for isolated workflow tests; never count it as real authenticity accuracy.
+- On the existing development/test target, run the updater only when a migration is outstanding, with the exact confirmed target. It applies the 13 released migrations together. Check again after applying. The owner confirmed all 13 applied and postflight passed on 7 December.
+- Configure the real detector and shared machine execution key in API/Worker environment during the consolidated setup. No credential in mobile/web. A mock detector is acceptable only for disposable fixture workflow tests; never count it as real authenticity accuracy.
 - Deploy the tested API and Web Admin builds, test Mobile Reporter build, and update existing Rust/Worker services once. Keep the existing Ollama model unless benchmark results justify changes.
 - Import reviewed public reference summaries, approve test matrix and narrowly scoped capability/completion policies, record verified test staff shifts/qualifications and actual or clearly labelled fixture readiness.
 - Use JOB_AUTOMATION_WORKFLOW=on and JOB_AUTOMATION_SHADOW=off for the durable queue. Start in SHADOW, verify current worker heartbeat, then enable only the paths being tested. The independent safety lane is opt-in with JOB_SAFETY_TRIAGE. Do not enable all paths in production solely on the strength of fixture CI.
@@ -30,7 +30,7 @@ Resource readiness (02.05) is implemented through the existing authorized superv
 10. Production activation only after separate release approval, actual data verification and smoke tests.
 
 ## What is still not certified
-The 204-entry defect catalog is draft review material; no technical institutional validation asserted. Current Neon schema rehearsal, real detector accuracy, real Ollama performance, full cross-component browser/device regression, actual historical agreement and production cutover remain release gates. Source-level or isolated CI success does not certify any of these.
+The 204-entry defect catalog is draft review material; no technical institutional validation asserted. Real detector accuracy, real Ollama performance, full cross-component browser/device regression, actual historical agreement and production cutover remain release gates. Source-level or isolated CI success does not certify any of these.
 
 ## Local inference benchmark (no database writes)
 The Rust repository now contains `examples/assessment_benchmark.rs`. Create a JSON manifest of independently reviewed cases, each containing `id`, `images` (1–5 authorized local image paths relative to the manifest), and `expected_min_urgency` (Low, Medium, High or Critical). Use both routine and safety-critical examples and distinct single-/multi-photo cases; do not fabricate ground truth.
@@ -58,7 +58,7 @@ The report separates labeled from unlabeled cases, agreement/disagreement by pha
 
 The API cross-component release regression builds pinned Rust, Mobile Reporter and Web Admin sources, exercises the actual Rust loopback process through the API client (with a deliberately unavailable DB and a local Ollama model-tag fixture), and runs both client test/build suites. The separate Automation PostgreSQL CI exercises real API and Worker code on disposable data. These are complementary checks; they are not a live full browser/device business-flow test.
 
-The Rust scheduler now prefers fast report requests over background inference and admits a background request after at most three priority admissions while both lanes wait. It does not preempt a running model call or change the urgency assigned by assessment. Review logs for `lane=REPORT` / `lane=BACKGROUND` and `queue_wait_ms`. The independent opt-in safety lane is not enabled by this change. Real safety latency and priority behavior under load must still be measured.
+The Rust scheduler now prefers fast report requests over background inference and admits a background request after at most three priority admissions while both lanes wait. It does not preempt a running model call or change the urgency assigned by assessment. Review logs for `lane=Report` / `lane=SafetyReport` / `lane=Background` and `queue_wait_ms`. The independent opt-in safety lane is not enabled by this change. Real safety latency and priority behavior under load must still be measured.
 
 For approved provider testing only, create a separate local provider environment and a manifest array of `{id, image, expectedStatus, approvedForTransfer:true}`. Use independently labeled genuine, synthetic and ambiguous cases, with relative paths inside the manifest directory. Do not put private images, labels, credentials or outputs into Git. Run once with explicit authorization:
 
@@ -68,7 +68,7 @@ node scripts/detector-acceptance.js .\\detector-cases.json .\\detector-results.j
 
 This sends only approved original image bytes to the configured HTTPS detector, measures agreement, false passes, denied genuine cases, outages and p50/p95 request latency, and writes a new local output. An outage or failed strict gate is never a PASS. It does not enable production screening, change the database or authorize automation. The API binds current provider version and exact screened SHA-256 transactionally to completion/report evidence.
 
-For the final owner session, collect the Rust benchmark report (representative critical and routine single/multi-photo cases), approved detector report, independently reviewed historical replay results, populated isolated schema rehearsal, and actual browser/device-to-completion smoke results. Review the actual institutional policy and qualifications/readiness records. Do not activate production autonomous execution until these separate gates pass and the owner explicitly authorizes the permitted paths. No release percentage substitutes for these records.
+For the final owner session, collect the Rust benchmark report (representative critical and routine single/multi-photo cases), approved detector report, independently reviewed historical replay results, verified existing development/test migration and postflight, and actual browser/device-to-completion smoke results. Review the actual institutional policy and qualifications/readiness records. Do not activate production autonomous execution until these separate gates pass and the owner explicitly authorizes the permitted paths. No release percentage substitutes for these records.
 
 ### Read-only operational inventory
 

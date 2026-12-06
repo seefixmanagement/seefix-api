@@ -56,7 +56,7 @@ async function main(){
  const steps=[];
  for(const step of plan)steps.push(await run(step));
  const report={generatedAt:new Date().toISOString(),steps,allCommandsPassed:steps.every(s=>s.status==="PASS"),
-  activationAuthorized:false,manualAcceptanceStillRequired:["Verify populated isolated schema rehearsal","Validate actual browser/device business flows and role gates","Review independent image and historical label provenance and operational policy records","Approve each permitted production path separately"]};
+  activationAuthorized:false,manualAcceptanceStillRequired:["Verify the existing development/test database migration and postflight; disposable CI fixture rehearsal is separate","Validate actual browser/device business flows and role gates","Review independent image and historical label provenance and operational policy records","Approve each permitted production path separately"]};
  await fs.writeFile(path.join(out,"summary.json"),JSON.stringify(report,null,2),{flag:"wx"});
  console.log(JSON.stringify(report,null,2));
  if(!report.allCommandsPassed)process.exitCode=1;

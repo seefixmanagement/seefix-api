@@ -58,7 +58,15 @@ try{
  assert.equal(await state(no.id),"NO_ACTION");assert.equal(await state(dup.id),"DUPLICATE");assert.equal((await get("Reports",dup.id)).ParentReportId,target.id);
  assert.equal((await query('SELECT count(*)::int n FROM dbo."ProcurementHandoffs" WHERE "MaintenanceRequestId"=$1',[proc.requestId])).rows[0].n,1);
  const wo=(await query('SELECT * FROM dbo."WorkOrders" WHERE "ReportId"=$1',[internal.id])).rows[0];assert.equal(wo.Status,"PENDING_ASSIGNMENT");
- for(const r of [danger,missing]){assert.equal((await execute("ROUTING",r.id)).status,"HUMAN_REVIEW_REQUIRED");assert.equal(await state(r.id),"PENDING_REVIEW");}
+ for(const r of [danger,missing]){
+  const preview=await tx(c=>routingDecision(c,r.id));
+  assert.equal(preview.action,"HUMAN_REVIEW");
+  assert.equal(preview.planning.routeCandidate,"INTERNAL");
+  assert.equal(preview.planning.executionAuthorized,false);
+  assert.ok(preview.planning.blockingReasons.includes(r===danger?"SAFETY_REVIEW_REQUIRED":"SERVER_SCREENING_INCOMPLETE"));
+  assert.equal((await execute("ROUTING",r.id)).status,"HUMAN_REVIEW_REQUIRED");
+  assert.equal(await state(r.id),"PENDING_REVIEW");
+ }
  const stale=await report({route:"INTERNAL"}),lease=await claim("ROUTING",stale.id);
  await query('UPDATE dbo."MaintenanceRequests" SET "ScopeOfWork"=\'different\',"UpdatedAt"=clock_timestamp() WHERE "Id"=$1',[stale.requestId]);
  assert.equal((await executeWorkflowJob(lease)).status,"SUPERSEDED");assert.equal(await state(stale.id),"PENDING_REVIEW");
