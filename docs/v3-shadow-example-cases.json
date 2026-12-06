@@ -1,0 +1,195 @@
+[
+  {
+    "name": "Synthetic RT-000",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": false
+    }
+  },
+  {
+    "name": "Synthetic RT-001",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": true,
+      "safetyReviewRequired": false,
+      "authenticityPassed": true,
+      "duplicateConfirmed": true,
+      "duplicateTargetActive": true,
+      "duplicateSameIncident": true
+    }
+  },
+  {
+    "name": "Synthetic RT-002",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": true,
+      "safetyReviewRequired": false,
+      "authenticityPassed": true,
+      "duplicateConfirmed": false,
+      "noActionVerified": true,
+      "hiddenHazardExcluded": true
+    }
+  },
+  {
+    "name": "Synthetic RT-003",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": true,
+      "safetyReviewRequired": false,
+      "authenticityPassed": true,
+      "duplicateConfirmed": false,
+      "facilityIssue": true,
+      "requestReady": true,
+      "procurementRequired": true
+    }
+  },
+  {
+    "name": "Synthetic RT-004",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": true,
+      "safetyReviewRequired": false,
+      "authenticityPassed": true,
+      "duplicateConfirmed": false,
+      "facilityIssue": true,
+      "requestReady": true,
+      "procurementRequired": false,
+      "internalCapabilityVerified": true
+    }
+  },
+  {
+    "name": "Synthetic DP-001",
+    "phase": "DISPATCH",
+    "facts": {
+      "workOrderPending": true,
+      "executionKind": "INTERNAL",
+      "routeAuthorized": true,
+      "workReady": true,
+      "qualificationVerified": true,
+      "availabilityVerified": true,
+      "capacityReserved": true,
+      "leadVerified": true
+    }
+  },
+  {
+    "name": "Synthetic DP-002",
+    "phase": "DISPATCH",
+    "facts": {
+      "workOrderPending": true,
+      "executionKind": "INTERNAL",
+      "routeAuthorized": true,
+      "availabilityVerified": false
+    }
+  },
+  {
+    "name": "Synthetic DP-003",
+    "phase": "DISPATCH",
+    "facts": {
+      "workOrderPending": true,
+      "executionKind": "EXTERNAL",
+      "routeAuthorized": true,
+      "outcomeApproved": true,
+      "workReady": true,
+      "externalPartyVerified": true,
+      "leadVerified": true,
+      "systemOperatorVerified": true,
+      "deliveryChannelVerified": true
+    }
+  },
+  {
+    "name": "Synthetic DP-004",
+    "phase": "DISPATCH",
+    "facts": {
+      "workOrderPending": true,
+      "executionKind": "HYBRID",
+      "routeAuthorized": true,
+      "outcomeApproved": true,
+      "workReady": true,
+      "externalPartyVerified": true,
+      "qualificationVerified": true,
+      "availabilityVerified": true,
+      "capacityReserved": true,
+      "leadVerified": true,
+      "systemOperatorVerified": true,
+      "deliveryChannelVerified": true
+    }
+  },
+  {
+    "name": "Synthetic DP-005",
+    "phase": "DISPATCH",
+    "facts": {
+      "workOrderPending": true,
+      "routeAuthorized": true,
+      "workReady": false
+    }
+  },
+  {
+    "name": "Synthetic CP-001",
+    "phase": "COMPLETION",
+    "facts": {
+      "completionSubmitted": true,
+      "assessmentComplete": true,
+      "authenticityPassed": true,
+      "evidenceComplete": true,
+      "policyEligible": true,
+      "technicalSignoffSatisfied": true,
+      "visualResult": "RESOLVED",
+      "contradictions": false
+    }
+  },
+  {
+    "name": "Synthetic CP-002",
+    "phase": "COMPLETION",
+    "facts": {
+      "completionSubmitted": true,
+      "assessmentComplete": true,
+      "authenticityPassed": true,
+      "evidenceComplete": true,
+      "policyEligible": true,
+      "technicalSignoffSatisfied": true,
+      "visualResult": "DEFECT_REMAINS",
+      "contradictions": false
+    }
+  },
+  {
+    "name": "Synthetic CP-003",
+    "phase": "COMPLETION",
+    "facts": {
+      "completionSubmitted": true,
+      "authenticityPassed": false
+    }
+  },
+  {
+    "name": "Synthetic WF-001",
+    "phase": "WORKFLOW",
+    "facts": {
+      "dependencyPending": true
+    }
+  },
+  {
+    "name": "Synthetic WF-002",
+    "phase": "WORKFLOW",
+    "facts": {
+      "dependencyPending": false,
+      "transientFailure": true,
+      "retryBudgetAvailable": true
+    }
+  },
+  {
+    "name": "Synthetic WF-003",
+    "phase": "WORKFLOW",
+    "facts": {
+      "dependencyPending": false,
+      "transientFailure": false,
+      "jobReady": true
+    }
+  },
+  {
+    "name": "Unknown facts must require human review",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": true,
+      "facilityIssue": true
+    }
+  }
+]
