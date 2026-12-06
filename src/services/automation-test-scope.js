@@ -25,8 +25,8 @@ export function grantAllows(grant,task,reportId,now=Date.now()){
  return !!grant&&isTestApproval(grant.approvalReference)&&Array.isArray(grant.reportIds)&&grant.reportIds.includes(String(reportId).toLowerCase())&&Array.isArray(grant.paths)&&grant.paths.includes(task)&&Date.parse(grant.expiresAt)>now;
 }
 export async function testReportIdentity(c,id){
- return (await c.query(`SELECT r."Id" AS id,r."Description" AS description,to_jsonb(r)->>'ClientReportId' AS "clientReportId",u."Role" AS role,u."Email" AS email,u."IsActive" AS active
- FROM dbo."Reports" r JOIN dbo."Users" u ON u."Id"=r."ReporterId" WHERE r."Id"=$1 FOR SHARE OF r,u`,[id])).rows[0];
+ return (await c.query(`SELECT r."Id" AS id,to_jsonb(r)->>'Description' AS description,to_jsonb(r)->>'ClientReportId' AS "clientReportId",u."Role" AS role,u."Email" AS email,u."IsActive" AS active
+ FROM dbo."Reports" r JOIN dbo."Users" u ON u."Id"::text=to_jsonb(r)->>'ReporterId' WHERE r."Id"=$1 FOR SHARE OF r,u`,[id])).rows[0];
 }
 export async function effectiveTestControl(c,control,job,matrix){
  const grant=control?.TestExecution;
