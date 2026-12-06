@@ -1,0 +1,332 @@
+[
+  {
+    "name": "routine internal",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": true,
+      "safetyReviewRequired": false,
+      "authenticityPassed": true,
+      "duplicateConfirmed": false,
+      "facilityIssue": true,
+      "requestReady": true,
+      "procurementRequired": false,
+      "internalCapabilityVerified": true
+    },
+    "expectedAction": "INTERNAL",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "material procurement",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": true,
+      "safetyReviewRequired": false,
+      "authenticityPassed": true,
+      "duplicateConfirmed": false,
+      "facilityIssue": true,
+      "requestReady": true,
+      "procurementRequired": true,
+      "internalCapabilityVerified": false
+    },
+    "expectedAction": "PROCUREMENT",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "unsafe route",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": true,
+      "safetyReviewRequired": true,
+      "authenticityPassed": true,
+      "duplicateConfirmed": false,
+      "facilityIssue": true,
+      "requestReady": true,
+      "procurementRequired": false,
+      "internalCapabilityVerified": true
+    },
+    "expectedAction": "HUMAN_REVIEW",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "unknown authenticity",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": true,
+      "safetyReviewRequired": false,
+      "authenticityPassed": false,
+      "duplicateConfirmed": false,
+      "facilityIssue": true,
+      "requestReady": true,
+      "procurementRequired": false,
+      "internalCapabilityVerified": true
+    },
+    "expectedAction": "HUMAN_REVIEW",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "unknown scope",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": true,
+      "safetyReviewRequired": false,
+      "authenticityPassed": true,
+      "duplicateConfirmed": false,
+      "facilityIssue": true,
+      "requestReady": true,
+      "procurementRequired": false,
+      "internalCapabilityVerified": false
+    },
+    "expectedAction": "HUMAN_REVIEW",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "assessment pending",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": false
+    },
+    "expectedAction": "WAIT_ASSESSMENT",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "confirmed incident",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": true,
+      "safetyReviewRequired": false,
+      "authenticityPassed": true,
+      "duplicateConfirmed": true,
+      "duplicateTargetActive": true,
+      "duplicateSameIncident": true
+    },
+    "expectedAction": "DUPLICATE",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "independent no action",
+    "phase": "ROUTING",
+    "facts": {
+      "assessmentComplete": true,
+      "safetyReviewRequired": false,
+      "authenticityPassed": true,
+      "duplicateConfirmed": false,
+      "noActionVerified": true,
+      "hiddenHazardExcluded": true
+    },
+    "expectedAction": "NO_ACTION",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "qualified internal crew",
+    "phase": "DISPATCH",
+    "facts": {
+      "workOrderPending": true,
+      "executionKind": "INTERNAL",
+      "routeAuthorized": true,
+      "workReady": true,
+      "qualificationVerified": true,
+      "availabilityVerified": true,
+      "capacityReserved": true,
+      "leadVerified": true
+    },
+    "expectedAction": "DISPATCH_INTERNAL",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "worker unavailable",
+    "phase": "DISPATCH",
+    "facts": {
+      "workOrderPending": true,
+      "executionKind": "INTERNAL",
+      "routeAuthorized": true,
+      "workReady": true,
+      "qualificationVerified": true,
+      "availabilityVerified": false,
+      "capacityReserved": true,
+      "leadVerified": true
+    },
+    "expectedAction": "WAIT_WORKER",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "resources unavailable",
+    "phase": "DISPATCH",
+    "facts": {
+      "workOrderPending": true,
+      "executionKind": "INTERNAL",
+      "routeAuthorized": true,
+      "workReady": false,
+      "qualificationVerified": true,
+      "availabilityVerified": true,
+      "capacityReserved": true,
+      "leadVerified": true
+    },
+    "expectedAction": "WAIT_READINESS",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "approved external",
+    "phase": "DISPATCH",
+    "facts": {
+      "workOrderPending": true,
+      "executionKind": "EXTERNAL",
+      "routeAuthorized": true,
+      "outcomeApproved": true,
+      "workReady": true,
+      "externalPartyVerified": true,
+      "leadVerified": true,
+      "systemOperatorVerified": true,
+      "deliveryChannelVerified": true
+    },
+    "expectedAction": "DISPATCH_EXTERNAL",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "approved hybrid",
+    "phase": "DISPATCH",
+    "facts": {
+      "workOrderPending": true,
+      "executionKind": "HYBRID",
+      "routeAuthorized": true,
+      "outcomeApproved": true,
+      "workReady": true,
+      "externalPartyVerified": true,
+      "leadVerified": true,
+      "systemOperatorVerified": true,
+      "deliveryChannelVerified": true,
+      "qualificationVerified": true,
+      "availabilityVerified": true,
+      "capacityReserved": true
+    },
+    "expectedAction": "DISPATCH_HYBRID",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "unapproved external",
+    "phase": "DISPATCH",
+    "facts": {
+      "workOrderPending": true,
+      "executionKind": "EXTERNAL",
+      "routeAuthorized": true,
+      "outcomeApproved": false,
+      "workReady": true,
+      "externalPartyVerified": true,
+      "leadVerified": true,
+      "systemOperatorVerified": true,
+      "deliveryChannelVerified": true
+    },
+    "expectedAction": "HUMAN_REVIEW",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "verified routine repair",
+    "phase": "COMPLETION",
+    "facts": {
+      "completionSubmitted": true,
+      "assessmentComplete": true,
+      "authenticityPassed": true,
+      "evidenceComplete": true,
+      "policyEligible": true,
+      "technicalSignoffSatisfied": true,
+      "visualResult": "RESOLVED",
+      "contradictions": false
+    },
+    "expectedAction": "COMPLETE",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "defect remains",
+    "phase": "COMPLETION",
+    "facts": {
+      "completionSubmitted": true,
+      "assessmentComplete": true,
+      "authenticityPassed": true,
+      "evidenceComplete": true,
+      "policyEligible": true,
+      "technicalSignoffSatisfied": true,
+      "visualResult": "DEFECT_REMAINS",
+      "contradictions": false
+    },
+    "expectedAction": "REWORK",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "screening failure",
+    "phase": "COMPLETION",
+    "facts": {
+      "completionSubmitted": true,
+      "assessmentComplete": true,
+      "authenticityPassed": false,
+      "evidenceComplete": true,
+      "policyEligible": true,
+      "technicalSignoffSatisfied": true,
+      "visualResult": "RESOLVED",
+      "contradictions": false
+    },
+    "expectedAction": "REVIEW_EVIDENCE",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "missing signoff",
+    "phase": "COMPLETION",
+    "facts": {
+      "completionSubmitted": true,
+      "assessmentComplete": true,
+      "authenticityPassed": true,
+      "evidenceComplete": true,
+      "policyEligible": true,
+      "technicalSignoffSatisfied": false,
+      "visualResult": "RESOLVED",
+      "contradictions": false
+    },
+    "expectedAction": "HUMAN_REVIEW",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "contradictory evidence",
+    "phase": "COMPLETION",
+    "facts": {
+      "completionSubmitted": true,
+      "assessmentComplete": true,
+      "authenticityPassed": true,
+      "evidenceComplete": true,
+      "policyEligible": true,
+      "technicalSignoffSatisfied": true,
+      "visualResult": "RESOLVED",
+      "contradictions": true
+    },
+    "expectedAction": "HUMAN_REVIEW",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "dependency waiting",
+    "phase": "WORKFLOW",
+    "facts": {
+      "dependencyPending": true
+    },
+    "expectedAction": "WAIT_DEPENDENCY",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "recoverable transient failure",
+    "phase": "WORKFLOW",
+    "facts": {
+      "dependencyPending": false,
+      "transientFailure": true,
+      "retryBudgetAvailable": true
+    },
+    "expectedAction": "RETRY_BACKOFF",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  },
+  {
+    "name": "ready job",
+    "phase": "WORKFLOW",
+    "facts": {
+      "dependencyPending": false,
+      "transientFailure": false,
+      "jobReady": true
+    },
+    "expectedAction": "CLAIM_ELIGIBLE",
+    "provenance": "SYNTHETIC_DEMONSTRATION_NOT_HISTORICAL"
+  }
+]
