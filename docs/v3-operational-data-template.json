@@ -1,0 +1,86 @@
+{
+  "status": "TEMPLATE_ONLY_NOT_APPROVED",
+  "note": "Fill with actual authorized operational records; this is not an import file and must never be treated as verified facts.",
+  "policyApproval": {
+    "owner": null,
+    "approvedBy": null,
+    "approvedAt": null,
+    "reference": null,
+    "version": null
+  },
+  "internalCapabilities": [
+    {
+      "defectCode": null,
+      "category": null,
+      "permittedScope": null,
+      "requiredSkillIds": [],
+      "qualificationRequirements": [],
+      "procurementTriggers": [],
+      "requiredEquipment": [],
+      "requiredMaterialConditions": [],
+      "safetyReviewRequired": null,
+      "sourceReference": null
+    }
+  ],
+  "workerQualifications": [
+    {
+      "userId": null,
+      "skillId": null,
+      "verifiedBy": null,
+      "qualificationReference": null,
+      "expiresAt": null,
+      "authorizedScope": null
+    }
+  ],
+  "workerAvailability": [
+    {
+      "userId": null,
+      "availableFrom": null,
+      "availableUntil": null,
+      "capacityHours": null,
+      "sourceReference": null
+    }
+  ],
+  "readinessChecks": [
+    {
+      "workOrderId": null,
+      "materialsReady": null,
+      "equipmentReady": null,
+      "accessReady": null,
+      "authorizationReady": null,
+      "verifiedBy": null,
+      "verifiedAt": null,
+      "sourceReference": null
+    }
+  ],
+  "externalExecution": [
+    {
+      "procurementOutcomeId": null,
+      "systemOperatorUserId": null,
+      "externalDeliveryChannel": null,
+      "deliveryVerifiedAt": null,
+      "acknowledgedAt": null,
+      "sourceReference": null
+    }
+  ],
+  "completionPolicies": [
+    {
+      "defectCode": null,
+      "eligibleForAutomaticClosure": null,
+      "requiredEvidence": [],
+      "requiredTechnicalSignoff": null,
+      "sourceReference": null
+    }
+  ],
+  "sourceDocuments": [
+    {
+      "title": null,
+      "version": null,
+      "approvedBy": null,
+      "approvalDate": null,
+      "sourceLocation": null,
+      "scope": null,
+      "reviewDate": null
+    }
+  ]
+}
