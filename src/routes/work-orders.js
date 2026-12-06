@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { dispatchPreview } from "../services/v3-dispatch-preview.js";
 import { assignWorkOrder } from "../services/work-order-assignment.js";
+import { workOrderAccess, reservationSchemaReady } from "../services/work-order-access.js";
 import { config } from "../config.js";
 import { query, withTransaction } from "../database.js";
 import { ApiError } from "../errors.js";
@@ -33,32 +34,17 @@ const ASSIGN_ROLES = requireRoles(
   "MAINTENANCE_SUPERVISOR",
   "ADMIN",
 );
-export async function assertWorkAccess(id, user) {
-  const q = await query(`SELECT * FROM "dbo"."WorkOrders" WHERE "Id"=$1`, [id]);
-  const wo = q.rows[0];
-  if (!wo)
-    throw new ApiError(
-      404,
-      "Work Order was not found.",
-      "WORK_ORDER_NOT_FOUND",
-    );
-  if (
-    user.role === "WORKER" &&
-    String(wo.ResponsibleLeadUserId || "") !== String(user.id)
-  )
-    throw new ApiError(
-      403,
-      "This Work Order is not assigned to you as the responsible lead.",
-      "FORBIDDEN",
-    );
-  return wo;
+export async function assertWorkAccess(id,user) {
+  return (await workOrderAccess(id,user)).workOrder;
 }
 // WORKER results depend on who asks (responsible lead), so entries are per user.
 router.get("/", WORK_ROLES, cachedGet({ domains: ["work_orders", "reports"], scope: "user" }), async (req, res, next) => {
   try {
     const paging = pageParams(req.query);
+    const crewAccess = req.user.role==="WORKER"&&await reservationSchemaReady();
+    const crewScope=crewAccess?` OR EXISTS (SELECT 1 FROM dbo."V3DispatchReservations" rr WHERE rr."WorkOrderId"=wo."Id" AND rr."UserId"=$2 AND rr."ReleasedAt" IS NULL AND wo."Status" NOT IN (\'COMPLETED\',\'CANCELLED\'))`:"";
     const r = await query(
-      `SELECT wo."Id" AS id,wo."WorkOrderNo" AS "workOrderNo",wo."Status" AS status,wo."AssignedPartyName" AS "assignedPartyName",wo."ResponsibleLeadName" AS "responsibleLeadName",wo."PlannedStartAt" AS "plannedStartAt",wo."Deadline" AS deadline,wo."CompletionAgentStatus" AS "completionAgentStatus",wo."CreatedAt" AS "createdAt",r."ReportNo" AS "reportNo",mr."RequestNo" AS "requestNo" FROM "dbo"."WorkOrders" wo JOIN "dbo"."Reports" r ON r."Id"=wo."ReportId" JOIN "dbo"."MaintenanceRequests" mr ON mr."Id"=wo."MaintenanceRequestId" WHERE ($1::text IS NULL OR wo."Status"=$1) AND ($2::uuid IS NULL OR wo."ResponsibleLeadUserId"=$2) ORDER BY wo."CreatedAt" DESC, wo."Id" DESC LIMIT $3 OFFSET $4`,
+      `SELECT wo."Id" AS id,wo."WorkOrderNo" AS "workOrderNo",wo."Status" AS status,wo."AssignedPartyName" AS "assignedPartyName",wo."ResponsibleLeadName" AS "responsibleLeadName",wo."PlannedStartAt" AS "plannedStartAt",wo."Deadline" AS deadline,wo."CompletionAgentStatus" AS "completionAgentStatus",wo."CreatedAt" AS "createdAt",r."ReportNo" AS "reportNo",mr."RequestNo" AS "requestNo" FROM "dbo"."WorkOrders" wo JOIN "dbo"."Reports" r ON r."Id"=wo."ReportId" JOIN "dbo"."MaintenanceRequests" mr ON mr."Id"=wo."MaintenanceRequestId" WHERE ($1::text IS NULL OR wo."Status"=$1) AND ($2::uuid IS NULL OR wo."ResponsibleLeadUserId"=$2${crewScope}) ORDER BY wo."CreatedAt" DESC, wo."Id" DESC LIMIT $3 OFFSET $4`,
       [
         req.query.status || null,
         req.user.role === "WORKER" ? req.user.id : null,
@@ -93,7 +79,7 @@ router.get("/:id/dispatch-preview", ASSIGN_ROLES, async (req,res,next)=>{
 });
 router.get("/:id", WORK_ROLES, async (req, res, next) => {
   try {
-    const wo = await assertWorkAccess(req.params.id, req.user);
+    const {workOrder:wo,accessMode}=await workOrderAccess(req.params.id,req.user,{readOnly:true});
     const [assignments, people, materials, images, updates] = await Promise.all([
       query(
         `SELECT * FROM "dbo"."WorkOrderAssignments" WHERE "WorkOrderId"=$1 ORDER BY "AssignedAt" DESC`,
@@ -118,6 +104,7 @@ router.get("/:id", WORK_ROLES, async (req, res, next) => {
     ]);
     res.json({
       workOrder: wo,
+      accessMode,
       assignments: assignments.rows,
       people: people.rows,
       materials: materials.rows,
@@ -140,9 +127,10 @@ router.post("/:id/start", WORK_ROLES, async (req, res, next) => {
   try {
     await assertWorkAccess(req.params.id, req.user);
     const r = await withTransaction(req.user.id, async (c) => {
+      await c.query("SELECT pg_advisory_xact_lock(83731006)");
       const result = await c.query(
-        `UPDATE "dbo"."WorkOrders" SET "Status"='IN_PROGRESS',"StartedBy"=COALESCE("StartedBy",$2),"StartedAt"=COALESCE("StartedAt",NOW()),"UpdatedAt"=NOW() WHERE "Id"=$1 AND "Status"='ASSIGNED' RETURNING *`,
-        [req.params.id, req.user.id],
+        `UPDATE "dbo"."WorkOrders" SET "Status"='IN_PROGRESS',"StartedBy"=COALESCE("StartedBy",$2),"StartedAt"=COALESCE("StartedAt",NOW()),"UpdatedAt"=NOW() WHERE "Id"=$1 AND "Status"='ASSIGNED' AND ($3::uuid IS NULL OR "ResponsibleLeadUserId"=$3) RETURNING *`,
+        [req.params.id, req.user.id, req.user.role==="WORKER"?req.user.id:null],
       );
       const started = result.rows[0];
       if (started) {
@@ -459,7 +447,7 @@ router.post(
 );
 router.get("/:id/completion-status", WORK_ROLES, async (req, res, next) => {
   try {
-    await assertWorkAccess(req.params.id, req.user);
+    await workOrderAccess(req.params.id,req.user,{readOnly:true});
     // The database is the source of truth: the Agent writes its progress there.
     const r = await query(
       `SELECT "Id" AS "workOrderId","WorkOrderNo" AS "workOrderNo","Status" AS "workOrderStatus","CompletionAgentStatus" AS "completionAgentStatus","CompletionAgentAttemptCount" AS "attemptCount","CompletionAgentStartedAt" AS "startedAt","CompletionAgentCompletedAt" AS "completedAt","CompletionVisualResult" AS "visualResult","CompletionAssessmentJson" AS "assessment","CompletionAgentLastError" AS "lastError" FROM "dbo"."WorkOrders" WHERE "Id"=$1`,
