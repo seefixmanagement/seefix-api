@@ -36,7 +36,7 @@ try{
   await query(`INSERT INTO dbo."WorkOrders" ("Id","WorkOrderNo","ReportId","Status","ExecutionType","RouteType","MaintenanceReviewId","MaintenanceRequestId","PlannedStartAt","PlannedLaborHours","PlannedCrewSize") VALUES ($1,$2,$3,'PENDING_ASSIGNMENT','INTERNAL','INTERNAL',$4,$5,now()+interval '1 hour',2,2)`,[orders[i],"WO-CONCURRENT-"+i,reports[i],reviews[i],requests[i]]);
   await query(`INSERT INTO dbo."V3DispatchReadiness" ("WorkOrderId","WorkOrderUpdatedAt","MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady","EvidenceReference","VerifiedBy","ExpiresAt","RequiredDepartment") SELECT "Id","UpdatedAt",true,true,true,true,'fixture',$2,now()+interval '1 day','Fixture Electrical' FROM dbo."WorkOrders" WHERE "Id"=$1`,[orders[i],sup]);
  }
- await query(`UPDATE dbo."V3AutomationControl" SET "Mode"='AUTONOMOUS',"InternalDispatchEnabled"=true,"ApprovedBy"=$1,"ApprovalReference"='fixture concurrent dispatch',"ExpiresAt"=now()+interval '1 day',"Revision"="Revision"+1 WHERE "Id"=1`,[sup]);
+ await query(`UPDATE dbo."V3AutomationControl" SET "Mode"='AUTONOMOUS',"InternalDispatchEnabled"=true,"ApprovedBy"=$1,"ApprovalReference"='Fixture institutional policy DP-001',"ExpiresAt"=now()+interval '1 day',"Revision"="Revision"+1 WHERE "Id"=1`,[sup]);
  await discover();
  // Claim both different orders before either executes; the actual execution is concurrent.
  const a=await claim("fixture-concurrent-a"),b=await claim("fixture-concurrent-b");
