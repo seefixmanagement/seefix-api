@@ -1,0 +1,202 @@
+import { ApiError } from "../errors.js";
+import { evaluatePolicy,POLICY } from "./v3-policy.js";
+import { activePolicy,retrieveCapability } from "./v3-policy-governance.js";
+import { reviewReportInTransaction,completeWorkOrderInTransaction,reworkWorkOrderInTransaction } from "./maintenance-decisions.js";
+import { createInternalWorkOrderInTransaction } from "./work-order-service.js";
+import { createProcurementHandoffInTransaction } from "./procurement-service.js";
+import { getSetting,settingBool } from "./settings.js";
+const risks=["RiskImmediateDanger","RiskElectricalExposure","RiskFireOrSmokeIndicator","RiskStructuralInstabilityIndicator","RiskActiveFlooding","RiskBlockedAccessOrExit","RiskPublicAccessExposure"];
+const lowRisk=r=>risks.every(k=>r[k]===false)&&r.AiNeedsReview===false&&["Low","Medium"].includes(r.AiRecommendedUrgency)&&r.AssessmentJson?.assessment?.field_safety_review_required===false;
+const active=r=>r&&r.Status&&!["RESOLVED","CANCELLED","NO_ACTION","DUPLICATE"].includes(r.Status);
+const review=reason=>({action:"HUMAN_REVIEW",reason,ruleIds:[],facts:{}});
+const text=(v,max=500)=>typeof v==="string"&&v.trim()&&v.trim().length<=max?v.trim():null;
+const bad=(message,code="VALIDATION_ERROR",status=400)=>{throw new ApiError(status,message,code);};
+const uuid=v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+const validId=v=>typeof v==="string"&&/^[1-9][0-9]{0,18}$/.test(v)&&BigInt(v)<=9223372036854775807n;
+function expiry(v){const d=new Date(v);if(typeof v!=="string"||!Number.isFinite(d.getTime())||d.getTime()<=Date.now()||d.getTime()>Date.now()+30*86400000)bad("Verification expiry must be within 30 days.");return d;}
+async function supervisor(c,id){
+ await c.query("SELECT pg_advisory_xact_lock(83731006)");
+ const u=(await c.query('SELECT "Role","IsActive" FROM dbo."Users" WHERE "Id"=$1 FOR SHARE',[id])).rows[0];
+ if(!u?.IsActive||!["ADMIN","MAINTENANCE_SUPERVISOR"].includes(u.Role))bad("Authorized supervisor required.","FORBIDDEN",403);
+}
+async function audit(c,actor,action,type,entity,data,system=false){
+ await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","Metadata") VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,[actor,system?"SYSTEM":"USER",action,type,entity,JSON.stringify(data)]);
+}
+async function bump(c){await c.query('UPDATE dbo."V3AutomationControl" SET "Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1');}
+export async function decisionSchemaReady(c){return (await c.query(`SELECT to_regprocedure('dbo."V3RoutingRevision"(uuid)') IS NOT NULL AS ready`)).rows[0]?.ready===true;}
+async function reportSource(c,id,lock=false){
+ return (await c.query(`SELECT r.*,dbo."V3RoutingRevision"(r."Id") AS "SourceRevision" FROM dbo."Reports" r WHERE r."Id"=$1 ${lock?"FOR UPDATE OF r":""}`,[id])).rows[0]??null;
+}
+async function orderSource(c,id,lock=false){
+ return (await c.query(`SELECT w.*,dbo."V3CompletionRevision"(w."Id") AS "SourceRevision" FROM dbo."WorkOrders" w WHERE w."Id"=$1 ${lock?"FOR UPDATE OF w":""}`,[id])).rows[0]??null;
+}
+// The detector verdict is a risk screen, not proof of image authenticity. Legacy or mismatched
+// records never satisfy the autonomous policy. Both before and after evidence are required.
+async function evidenceCount(c,kind,id,version){
+ if(typeof version!=="string"||!version.trim())return {total:0,passed:0};
+ const report=kind==="report-image";
+ const result=await c.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE EXISTS(
+  SELECT 1 FROM dbo."V3ImageChecks" k WHERE k."EntityId"=$1 AND k."Purpose"=$2 AND k."AssetId"=i."CloudinaryAssetId"
+   AND k."PublicId"=i."PublicId" AND k."AssetVersion"=i."Version" AND k."Status"='PASS' AND k."BoundAt" IS NOT NULL AND k."ProviderVersion"=$3
+ ))::int AS passed FROM ${report?'dbo."ReportImages" i WHERE i."ReportId"=$1':'dbo."WorkOrderImages" i JOIN dbo."WorkOrders" w ON w."Id"=i."WorkOrderId" WHERE i."WorkOrderId"=$1 AND i."ImageType"=\'COMPLETION\' AND i."CreatedAt">=w."CompletionSubmittedAt"'}`,[id,kind,version]);
+ return result.rows[0];
+}
+const allPassed=x=>x.total>0&&x.passed===x.total;
+async function currentRoutingEvidence(c,r){
+ return (await c.query(`SELECT e.* FROM dbo."V3RoutingEvidence" e JOIN dbo."Users" u ON u."Id"=e."VerifiedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE e."ReportId"=$1 AND e."SourceRevision"=$2 AND e."ExpiresAt">clock_timestamp()`,[r.Id,r.SourceRevision])).rows[0]??null;
+}
+export async function recordRoutingEvidence(c,actor,id,b){
+ await supervisor(c,actor);
+ if(!uuid(id)||!["SCOPE_CONFIRMED","NO_ACTION_VERIFIED","DUPLICATE_VERIFIED"].includes(b.kind)||!text(b.evidenceReference))bad("Verification kind and evidence reference required.");
+ const r=await reportSource(c,id,true);
+ if(!r||r.Status!=="PENDING_REVIEW"||r.AgentStatus!=="COMPLETED"||r.SourceRevision!==b.expectedRevision)bad("Report assessment changed or is not ready.","V3_STALE_REPORT",409);
+ const target=b.kind==="DUPLICATE_VERIFIED"?b.duplicateTargetId:null;
+ if(target&&(!uuid(target)||target===id))bad("Valid distinct duplicate target required.");
+ if(b.kind==="DUPLICATE_VERIFIED"&&!target)bad("Duplicate target required.");
+ if(b.confirmIndependentEvidence!==true)bad("Independent evidence confirmation required.");
+ const row=(await c.query(`INSERT INTO dbo."V3RoutingEvidence" ("ReportId","SourceRevision","Kind","DuplicateTargetId","EvidenceReference","VerifiedBy","ExpiresAt")
+ VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT("ReportId") DO UPDATE SET "SourceRevision"=EXCLUDED."SourceRevision","Kind"=EXCLUDED."Kind","DuplicateTargetId"=EXCLUDED."DuplicateTargetId","EvidenceReference"=EXCLUDED."EvidenceReference","VerifiedBy"=EXCLUDED."VerifiedBy","VerifiedAt"=clock_timestamp(),"ExpiresAt"=EXCLUDED."ExpiresAt" RETURNING *`,[id,r.SourceRevision,b.kind,target,text(b.evidenceReference),actor,expiry(b.expiresAt)])).rows[0];
+ await audit(c,actor,"V3_ROUTING_EVIDENCE","REPORT",id,row);await bump(c);return row;
+}
+async function draftFor(c,id,lock=false){return (await c.query(`SELECT * FROM dbo."MaintenanceRequests" WHERE "ReportId"=$1 ${lock?"FOR UPDATE":""}`,[id])).rows[0]??null;}
+async function knownDuplicate(c,r){
+ const match=await c.query(`SELECT 1 FROM dbo."ReportDuplicateCandidates" d JOIN dbo."Reports" t ON t."Id"=d."CandidateReportId" WHERE d."SourceReportId"=$1 AND d."Status" IN ('PENDING','CONFIRMED') AND t."Status" NOT IN ('RESOLVED','CANCELLED','NO_ACTION','DUPLICATE')
+ UNION ALL SELECT 1 FROM dbo."Reports" t WHERE t."Id"<>$1 AND t."LocationId"=$2 AND t."AiCategory"=$3 AND t."Status" NOT IN ('RESOLVED','CANCELLED','NO_ACTION','DUPLICATE') LIMIT 1`,[r.Id,r.LocationId,r.AiCategory]);
+ return match.rowCount>0;
+}
+export async function routingDecision(c,id,{lock=false,detectorVersion=process.env.V3_IMAGE_DETECTOR_VERSION}={}){
+ const r=await reportSource(c,id,lock);
+ if(!r||r.Status!=="PENDING_REVIEW"||r.AgentStatus!=="COMPLETED")return review("Report is no longer awaiting assessed routing.");
+ const e=await currentRoutingEvidence(c,r),m=await draftFor(c,id,lock);
+ const matrix=await activePolicy(c);
+ if(!matrix)return {...review("No active institutional matrix."),sourceRevision:r.SourceRevision};
+ const authentic=allPassed(await evidenceCount(c,"report-image",id,detectorVersion));
+ const safe=lowRisk(r);
+ const facts={assessmentComplete:true,safetyReviewRequired:!safe,authenticityPassed:authentic,facilityIssue:r.ScopeDecision==="Facility Issue",requestReady:m?.Status==="DRAFT"};
+ const fallback=reason=>({...review(reason),sourceRevision:r.SourceRevision,facts,evidence:e});
+ if(!authentic)return fallback("Original report evidence has no complete current server screening.");
+ // Do not treat an uncertain, dangerous or critical report as routine/no-action.
+ if(!safe)return fallback("Safety or assessment uncertainty requires authorized human review.");
+ let body={};
+ if(e?.Kind==="DUPLICATE_VERIFIED"){
+  const target=(await c.query(`SELECT * FROM dbo."Reports" WHERE "Id"=$1 ${lock?"FOR UPDATE":""}`,[e.DuplicateTargetId])).rows[0];
+  if(!active(target)||target.Id===id||!r.LocationId||r.LocationId!==target.LocationId||!r.AiCategory||r.AiCategory!==target.AiCategory||target.ParentReportId||risks.some(k=>r[k]===true&&target[k]!==true))return fallback("Duplicate target is no longer a matching active root incident.");
+  Object.assign(facts,{duplicateConfirmed:true,duplicateTargetActive:true,duplicateSameIncident:true});
+  body={duplicateReportId:target.Id,decisionReason:"Independent same-incident verification: "+e.EvidenceReference};
+ }else if(e?.Kind==="NO_ACTION_VERIFIED"){
+  if(await knownDuplicate(c,r))return fallback("Potential duplicate remains; review incident before no-action disposition.");
+  Object.assign(facts,{duplicateConfirmed:false,noActionVerified:true,hiddenHazardExcluded:true});
+  body={decisionReason:"Independent no-action and hidden-hazard verification: "+e.EvidenceReference};
+ }else{
+  if(!facts.facilityIssue||!facts.requestReady||!r.LocationId||r.AiAnalysisCertainty!=="High")return fallback("High-certainty assessed facility issue, known location and prepared draft are required.");
+  if(await knownDuplicate(c,r))return fallback("Possible active duplicate needs review.");
+  const match=await retrieveCapability(c,{category:r.AiCategory,requiredService:m.RequiredService,requiredCapability:m.RequiredCapability});
+  if(!match)return fallback("No exact active capability policy for the prepared request.");
+  const cap=match.capability;
+  if(m.EffectiveCategory!==r.AiCategory||!text(m.ScopeOfWork,10000)||!(cap.ExactScopeOfWork===m.ScopeOfWork||e?.Kind==="SCOPE_CONFIRMED"))return fallback("Approved exact scope or independent scope-condition verification required.");
+  Object.assign(facts,{duplicateConfirmed:false,procurementRequired:cap.Route==="PROCUREMENT",internalCapabilityVerified:cap.Route==="INTERNAL"});
+  body={decisionReason:"Approved capability "+cap.Id+": "+cap.ScopeReference,notes:"V3 scope: "+(e?.EvidenceReference??"exact approved scope")};
+ }
+ const decision=evaluatePolicy("ROUTING",facts);
+ return {...decision,body:{...body,decision:decision.action},sourceRevision:r.SourceRevision,evidence:e};
+}
+export async function createCompletionPolicy(c,actor,b){
+ await supervisor(c,actor);
+ const matrix=await activePolicy(c);
+ if(!matrix||!validId(b.capabilityPolicyId)||!["VISUAL_ROUTINE","QUALIFIED_SIGNOFF"].includes(b.verificationMode)||!Number.isInteger(b.minimumImages)||b.minimumImages<1||b.minimumImages>5||typeof b.allowRoutineRework!=="boolean"||!text(b.evidenceReference))bad("Active matrix and explicit completion policy fields required.");
+ const cap=(await c.query('SELECT "Id" FROM dbo."V3CapabilityPolicies" WHERE "Id"=$1 AND "PolicyApprovalId"=$2 AND "RevokedAt" IS NULL',[b.capabilityPolicyId,matrix.Id])).rows[0];
+ if(!cap)bad("Active approved capability required.","V3_POLICY_NOT_APPROVED",409);
+ const row=(await c.query(`INSERT INTO dbo."V3CompletionPolicies" ("CapabilityPolicyId","VerificationMode","MinimumImages","AllowRoutineRework","EvidenceReference","ApprovedBy") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING *`,[cap.Id,b.verificationMode,b.minimumImages,b.allowRoutineRework,text(b.evidenceReference),actor])).rows[0];
+ if(!row)bad("Revoke existing completion policy before replacing.","V3_POLICY_CONFLICT",409);
+ await audit(c,actor,"V3_COMPLETION_POLICY_APPROVED","AUTOMATION",null,row);await bump(c);return row;
+}
+export async function revokeCompletionPolicy(c,actor,id){
+ await supervisor(c,actor);if(!validId(id))bad("Invalid policy ID.");
+ const row=(await c.query('UPDATE dbo."V3CompletionPolicies" SET "RevokedAt"=clock_timestamp(),"RevokedBy"=$2 WHERE "Id"=$1 AND "RevokedAt" IS NULL RETURNING *',[id,actor])).rows[0];
+ if(!row)bad("Completion policy missing or revoked.","V3_POLICY_CONFLICT",409);
+ await audit(c,actor,"V3_COMPLETION_POLICY_REVOKED","AUTOMATION",null,row);await bump(c);return row;
+}
+async function completionPolicy(c,w){
+ const m=(await c.query('SELECT * FROM dbo."MaintenanceRequests" WHERE "Id"=$1',[w.MaintenanceRequestId])).rows[0];
+ if(!m)return null;
+ const cap=await retrieveCapability(c,{category:m.EffectiveCategory,requiredService:m.RequiredService,requiredCapability:m.RequiredCapability});
+ if(!cap)return null;
+ return (await c.query(`SELECT p.* FROM dbo."V3CompletionPolicies" p JOIN dbo."Users" u ON u."Id"=p."ApprovedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE p."CapabilityPolicyId"=$1 AND p."RevokedAt" IS NULL`,[cap.capability.Id])).rows[0]??null;
+}
+async function qualifiedInspector(c,w,id){
+ // Registered inspector, distinct from work lead and completion submitter, with current
+ // independently verified qualifications for every required/lead skill.
+ if(!id||id===w.ResponsibleLeadUserId||id===w.CompletionSubmittedBy)return false;
+ const r=await c.query(`SELECT 1 FROM dbo."Users" u WHERE u."Id"=$1 AND u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')
+ AND EXISTS(SELECT 1 FROM dbo."MaintenanceRequestSkills" s WHERE s."MaintenanceRequestId"=$2 AND s."IsLeadSkill")
+ AND NOT EXISTS(SELECT 1 FROM dbo."MaintenanceRequestSkills" s WHERE s."MaintenanceRequestId"=$2 AND (s."IsRequired" OR s."IsLeadSkill") AND (s."SkillId" IS NULL OR s."MinimumProficiencyLevel" IS NULL OR NOT EXISTS(
+ SELECT 1 FROM dbo."V3WorkerQualifications" q JOIN dbo."Users" v ON v."Id"=q."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') JOIN dbo."Skills" sk ON sk."Id"=q."SkillId" AND sk."IsActive" WHERE q."UserId"=u."Id" AND q."SkillId"=s."SkillId" AND q."Proficiency">=s."MinimumProficiencyLevel" AND q."RevokedAt" IS NULL AND q."ExpiresAt">clock_timestamp())))`,[id,w.MaintenanceRequestId]);
+ return r.rowCount===1;
+}
+export async function recordCompletionSignoff(c,actor,id,b){
+ await supervisor(c,actor);
+ if(!uuid(id)||!uuid(b.inspectorUserId)||!["ACCEPTABLE","DEFECT_REMAINS"].includes(b.outcome)||!text(b.evidenceReference)||b.confirmIndependentInspection!==true)bad("Qualified inspection evidence and outcome required.");
+ const w=await orderSource(c,id,true);
+ if(!w||w.Status!=="COMPLETION_SUBMITTED"||w.CompletionAgentStatus!=="COMPLETED"||w.SourceRevision!==b.expectedRevision)bad("Completion assessment changed or not ready.","V3_STALE_COMPLETION",409);
+ const p=await completionPolicy(c,w);
+ if(!p||!await qualifiedInspector(c,w,b.inspectorUserId))bad("Current scoped completion policy and independently qualified inspector required.","V3_SIGNOFF_REQUIRED",409);
+ const row=(await c.query(`INSERT INTO dbo."V3CompletionSignoffs" ("WorkOrderId","SourceRevision","PolicyId","InspectorUserId","Outcome","EvidenceReference","VerifiedBy","ExpiresAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+ ON CONFLICT("WorkOrderId") DO UPDATE SET "SourceRevision"=EXCLUDED."SourceRevision","PolicyId"=EXCLUDED."PolicyId","InspectorUserId"=EXCLUDED."InspectorUserId","Outcome"=EXCLUDED."Outcome","EvidenceReference"=EXCLUDED."EvidenceReference","VerifiedBy"=EXCLUDED."VerifiedBy","VerifiedAt"=clock_timestamp(),"ExpiresAt"=EXCLUDED."ExpiresAt" RETURNING *`,[id,w.SourceRevision,p.Id,b.inspectorUserId,b.outcome,text(b.evidenceReference),actor,expiry(b.expiresAt)])).rows[0];
+ await audit(c,actor,"V3_COMPLETION_SIGNOFF","WORK_ORDER",id,row);await bump(c);return row;
+}
+export function visualFacts(assessment,visualResult){
+ const m=assessment?.model_response;
+ if(!m||typeof m!=="object"||["visible_issue_improved","visible_issue_still_present","insufficient_completion_image","additional_visible_concern"].some(k=>typeof m[k]!=="boolean"))return {visualResult:null,contradictions:true};
+ if(m.insufficient_completion_image||m.additional_visible_concern||m.visible_issue_no_longer_observed===true&&m.visible_issue_still_present)return {visualResult:null,contradictions:true};
+ if(m.visible_issue_still_present&&visualResult==="ISSUE_STILL_VISIBLE")return {visualResult:"DEFECT_REMAINS",contradictions:false};
+ if(m.visible_issue_improved&&!m.visible_issue_still_present&&m.visible_issue_no_longer_observed===true&&visualResult==="VISIBLE_IMPROVEMENT")return {visualResult:"RESOLVED",contradictions:false};
+ return {visualResult:null,contradictions:true};
+}
+export async function completionDecision(c,id,{lock=false,detectorVersion=process.env.V3_IMAGE_DETECTOR_VERSION}={}){
+ const w=await orderSource(c,id,lock);
+ if(!w||w.Status!=="COMPLETION_SUBMITTED"||w.CompletionAgentStatus!=="COMPLETED")return review("Work order completion is not assessed or no longer pending.");
+ const r=(await c.query(`SELECT * FROM dbo."Reports" WHERE "Id"=$1 ${lock?"FOR SHARE":""}`,[w.ReportId])).rows[0];
+ const p=await completionPolicy(c,w);
+ const before=await evidenceCount(c,"report-image",w.ReportId,detectorVersion),after=await evidenceCount(c,"completion-image",id,detectorVersion);
+ const authentic=allPassed(before)&&allPassed(after);
+ const visual=visualFacts(w.CompletionAssessmentJson,w.CompletionVisualResult);
+ const facts={completionSubmitted:true,assessmentComplete:true,authenticityPassed:authentic,evidenceComplete:!!p&&after.total>=p.MinimumImages&&before.total>0,policyEligible:!!p,technicalSignoffSatisfied:false,...visual};
+ const fallback=reason=>({...review(reason),sourceRevision:w.SourceRevision,facts,policy:p});
+ if(!p)return fallback("No active scoped completion policy.");
+ if(!authentic||!facts.evidenceComplete)return fallback("Current screened before/after evidence and minimum photo count required.");
+ if(!r)return fallback("Original report missing.");
+ const signoff=(await c.query(`SELECT s.* FROM dbo."V3CompletionSignoffs" s JOIN dbo."Users" u ON u."Id"=s."VerifiedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE s."WorkOrderId"=$1 AND s."SourceRevision"=$2 AND s."PolicyId"=$3 AND s."ExpiresAt">clock_timestamp()`,[id,w.SourceRevision,p.Id])).rows[0]??null;
+ const requiresSignoff=p.VerificationMode==="QUALIFIED_SIGNOFF"||!lowRisk(r);
+ if(requiresSignoff){
+  if(!signoff||!await qualifiedInspector(c,w,signoff.InspectorUserId))return fallback("Current independent qualified technical sign-off required.");
+  if((signoff.Outcome==="ACCEPTABLE"&&visual.visualResult!=="RESOLVED")||(signoff.Outcome==="DEFECT_REMAINS"&&visual.visualResult!=="DEFECT_REMAINS"))return fallback("Visual evidence and independent sign-off disagree or are insufficient.");
+ }
+ facts.technicalSignoffSatisfied=!requiresSignoff||!!signoff;
+ if(visual.visualResult==="DEFECT_REMAINS"&&!p.AllowRoutineRework)return fallback("Approved completion policy does not authorize automatic rework.");
+ const decision=evaluatePolicy("COMPLETION",facts);
+ return {...decision,sourceRevision:w.SourceRevision,policy:p,signoff};
+}
+export async function executeDecision(c,{job,actorId,control,detectorVersion=process.env.V3_IMAGE_DETECTOR_VERSION}){
+ const routing=job.TaskType==="ROUTING";
+ const proposal=routing?await routingDecision(c,job.EntityId,{lock:true,detectorVersion}):await completionDecision(c,job.EntityId,{lock:true,detectorVersion});
+ const allowed=routing?["INTERNAL","PROCUREMENT","NO_ACTION","DUPLICATE"]:["COMPLETE","REWORK"];
+ const candidate=(await c.query('SELECT 1 FROM dbo."V3WorkflowCandidates" WHERE task=$1 AND entity=$2 AND revision=$3',[job.TaskType,job.EntityId,job.RevisionKey])).rows[0];
+ if(!candidate)return {status:"SUPERSEDED",reason:"Source revision changed; no action taken."};
+ if(!allowed.includes(proposal.action))return {status:"HUMAN_REVIEW_REQUIRED",reason:proposal.reason};
+ if(routing&&["INTERNAL","PROCUREMENT"].includes(proposal.action)){
+  const setting=proposal.action==="INTERNAL"?"AutoCreateInternalWorkOrderAfterReview":"AutoCreateProcurementHandoffAfterReview";
+  if(!settingBool(await getSetting(c,setting,true),true))return {status:"HUMAN_REVIEW_REQUIRED",reason:"Existing downstream creation setting is disabled."};
+ }
+ await c.query("SELECT set_config('app.user_id',$1,true)",[actorId]);
+ let result;
+ if(routing){
+  const reviewed=await reviewReportInTransaction(c,{id:job.EntityId,actorId,body:proposal.body});
+  if(reviewed.replay)throw new ApiError(409,"Report already reviewed.","V3_STALE_REPORT");
+  if(proposal.action==="INTERNAL")result=await createInternalWorkOrderInTransaction(c,reviewed.maintenanceReview.Id,actorId);
+  else if(proposal.action==="PROCUREMENT")result=await createProcurementHandoffInTransaction(c,reviewed.maintenanceRequestId,actorId);
+  else result={review:reviewed.maintenanceReview};
+ }else if(proposal.action==="COMPLETE")result=await completeWorkOrderInTransaction(c,{id:job.EntityId,actorId,automated:true});
+ else result=await reworkWorkOrderInTransaction(c,{id:job.EntityId,actorId,reason:"Approved completion policy: submitted evidence shows defect remains.",automated:true});
+ await audit(c,actorId,"V3_"+job.TaskType+"_"+proposal.action,routing?"REPORT":"WORK_ORDER",job.EntityId,{jobId:String(job.Id),revision:job.RevisionKey,sourceRevision:proposal.sourceRevision,policyVersion:POLICY.version,ruleIds:proposal.ruleIds,approvalReference:control.ApprovalReference,facts:proposal.facts,signoffId:proposal.signoff?.InspectorUserId??null},true);
+ return {status:"COMPLETED",reason:"Approved policy executed "+proposal.action+".",executed:true,action:proposal.action,result};
+}

@@ -1,3 +1,4 @@
+import { executeDecision,decisionSchemaReady } from "./v3-decisions.js";
 import { pool } from "../database.js";
 import { ApiError } from "../errors.js";
 import { dispatchPreview } from "./v3-dispatch-preview.js";
@@ -30,6 +31,11 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   const matrix=control?.Mode==="AUTONOMOUS"?await activePolicy(c):null;
   const approved=!!matrix&&matrix.ApprovalReference===control.ApprovalReference&&new Date(matrix.ExpiresAt).getTime()>=new Date(control.ExpiresAt).getTime()&&control?.Mode==="AUTONOMOUS"&&control.active===true&&
    ["ADMIN","MAINTENANCE_SUPERVISOR"].includes(control.role)&&Date.parse(control.ExpiresAt)>Date.now();
+  if(approved&&((job.TaskType==="ROUTING"&&control.RoutingEnabled===true)||(job.TaskType==="COMPLETION"&&control.CompletionEnabled===true))&&await decisionSchemaReady(c)){
+   const decision=await executeDecision(c,{job,actorId:SYSTEM_ACTOR,control});
+   await finish(c,job,owner,attempt,decision.status==="SUPERSEDED"?"COMPLETED":decision.status,decision.reason);
+   await c.query("COMMIT");return {status:decision.status,executed:decision.executed===true,action:decision.action};
+  }
   const enabled=approved&&(control.InternalDispatchEnabled===true||control.ExternalDispatchEnabled===true);
   if(!enabled||job.TaskType!=="DISPATCH"){
    const status=(await c.query('SELECT dbo."V3EvaluateWorkflowJob"($1,$2,$3) AS status',[job.Id,owner,attempt])).rows[0].status;

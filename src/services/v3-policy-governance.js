@@ -32,7 +32,7 @@ export async function activatePolicyApproval(c,actor,id){
  await c.query('UPDATE dbo."V3PolicyApprovals" SET "Active"=false WHERE "Active" AND "Id"<>$1',[id]);
  const active=(await c.query('UPDATE dbo."V3PolicyApprovals" SET "Active"=true,"ActivatedAt"=clock_timestamp() WHERE "Id"=$1 RETURNING *',[id])).rows[0];
  // A policy version change must not silently leave execution enabled under old approval.
- await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"='SHADOW',"InternalDispatchEnabled"=false,"ExternalDispatchEnabled"=false,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1`);
+ await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"='SHADOW',"InternalDispatchEnabled"=false,"ExternalDispatchEnabled"=false,"RoutingEnabled"=false,"CompletionEnabled"=false,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1`);
  await audit(c,actor,"V3_POLICY_ACTIVATED",{approvalId:id,version:row.Version});
  return active;
 }
@@ -40,7 +40,7 @@ export async function revokePolicyApproval(c,actor,id){
  await lock(c,actor);id=bigint(id);
  const row=(await c.query('UPDATE dbo."V3PolicyApprovals" SET "Active"=false,"RevokedAt"=clock_timestamp(),"RevokedBy"=$2 WHERE "Id"=$1 AND "RevokedAt" IS NULL RETURNING *',[id,actor])).rows[0];
  if(!row)fail("Approval missing or already revoked.","V3_POLICY_NOT_APPROVED",409);
- await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"='SHADOW',"InternalDispatchEnabled"=false,"ExternalDispatchEnabled"=false,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1`);
+ await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"='SHADOW',"InternalDispatchEnabled"=false,"ExternalDispatchEnabled"=false,"RoutingEnabled"=false,"CompletionEnabled"=false,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1`);
  await audit(c,actor,"V3_POLICY_REVOKED",{approvalId:id});
  return row;
 }
@@ -56,12 +56,13 @@ export async function createCapability(c,actor,b){
  const categoryId=uuid(b.categoryId),defect=clean(b.defectCode,100,"Defect code"),service=clean(b.requiredService,1000,"Required service"),capability=clean(b.requiredCapability,1000,"Required capability");
  const route=b.route;if(!["INTERNAL","PROCUREMENT"].includes(route))fail("Approved route must be INTERNAL or PROCUREMENT.");
  const reference=clean(b.scopeReference,500,"Institutional scope reference"),conditions=clean(b.scopeConditions,2000,"Scope conditions");
+ const exactScope=b.exactScopeOfWork==null?null:clean(b.exactScopeOfWork,10000,"Exact approved scope of work");
  const category=(await c.query('SELECT "Id" FROM dbo."DamageCategories" WHERE "Id"=$1 AND "IsActive" FOR SHARE',[categoryId])).rows[0];
  if(!category)fail("Active category required.");
  const skills=(await c.query(`SELECT cs."SkillId",cs."MinimumProficiencyLevel",cs."IsRequired",cs."IsLeadSkill" FROM dbo."CategorySkillRequirements" cs JOIN dbo."Skills" s ON s."Id"=cs."SkillId" AND s."IsActive" WHERE cs."CategoryId"=$1 ORDER BY cs."SkillId"`,[categoryId])).rows;
  if(route==="INTERNAL"&&(!skills.some(s=>s.IsLeadSkill===true)||skills.some(s=>(s.IsRequired||s.IsLeadSkill)&&(!Number.isInteger(Number(s.MinimumProficiencyLevel))||Number(s.MinimumProficiencyLevel)<1||Number(s.MinimumProficiencyLevel)>5))))fail("Internal scope requires current category lead and required skill proficiency definitions.");
- const row=(await c.query(`INSERT INTO dbo."V3CapabilityPolicies" ("PolicyApprovalId","CategoryId","DefectCode","RequiredService","RequiredCapability","Route","ScopeReference","ScopeConditions","SkillsSnapshot","ApprovedBy")
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10) ON CONFLICT DO NOTHING RETURNING *`,[approval.Id,categoryId,defect,service,capability,route,reference,conditions,JSON.stringify(skills),actor])).rows[0];
+ const row=(await c.query(`INSERT INTO dbo."V3CapabilityPolicies" ("PolicyApprovalId","CategoryId","DefectCode","RequiredService","RequiredCapability","Route","ScopeReference","ScopeConditions","SkillsSnapshot","ApprovedBy","ExactScopeOfWork")
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) ON CONFLICT DO NOTHING RETURNING *`,[approval.Id,categoryId,defect,service,capability,route,reference,conditions,JSON.stringify(skills),actor,exactScope])).rows[0];
  if(!row)fail("Matching active capability policy already exists. Revoke it before replacing.","V3_CAPABILITY_CONFLICT",409);
  await audit(c,actor,"V3_CAPABILITY_APPROVED",{id:String(row.Id),approvalId:String(approval.Id),categoryId,route});
  await c.query('UPDATE dbo."V3AutomationControl" SET "Revision"="Revision"+1 WHERE "Id"=1');

@@ -50,6 +50,7 @@ async function getAutoRoutingSettings(client) {
 
 
 export async function reviewReportInTransaction(client,{id,actorId,body}){
+ await client.query("SELECT pg_advisory_xact_lock(83731006)");
       const decision = String(
         body?.decision || "",
       )
@@ -715,6 +716,7 @@ return nextStep;
 }
 
 export async function completeWorkOrderInTransaction(client,{id,actorId,reason,automated=false}){
+ await client.query("SELECT pg_advisory_xact_lock(83731006)");
 
             const result =
               await client.query(
@@ -818,6 +820,7 @@ export async function completeWorkOrderInTransaction(client,{id,actorId,reason,a
 }
 
 export async function reworkWorkOrderInTransaction(client,{id,actorId,reason,automated=false}){
+ await client.query("SELECT pg_advisory_xact_lock(83731006)");
 
             const result =
               await client.query(

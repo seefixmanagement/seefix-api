@@ -26,7 +26,9 @@ router.put("/control",async(req,res,next)=>{try{
  if(!["MANUAL","SHADOW","ASSISTED","AUTONOMOUS"].includes(mode)||typeof b.internalDispatchEnabled!=="boolean")throw new ApiError(400,"Explicit mode and dispatch setting required.","VALIDATION_ERROR");
  const external=b.externalDispatchEnabled??false;
  if(typeof external!=="boolean")throw new ApiError(400,"Explicit external dispatch setting required.","VALIDATION_ERROR");
- const enabled=b.internalDispatchEnabled||external;
+ const routing=b.routingEnabled??false,completion=b.completionEnabled??false;
+ if(typeof routing!=="boolean"||typeof completion!=="boolean")throw new ApiError(400,"Explicit routing and completion settings required.","VALIDATION_ERROR");
+ const enabled=b.internalDispatchEnabled||external||routing||completion;
  let reference=null,expiry=null;
  if(enabled){
   reference=typeof b.approvalReference==="string"?b.approvalReference.trim():"";
@@ -37,8 +39,8 @@ router.put("/control",async(req,res,next)=>{try{
   await c.query("SELECT pg_advisory_xact_lock(83731006)");
   if(enabled){const policy=await activePolicy(c);if(!policy||policy.ApprovalReference!==reference||expiry.getTime()>new Date(policy.ExpiresAt).getTime())throw new ApiError(409,"Activate the exact approved matrix and use its reference and expiry.","V3_POLICY_NOT_APPROVED");}
   const previous=(await c.query('SELECT * FROM dbo."V3AutomationControl" WHERE "Id"=1 FOR UPDATE')).rows[0];
-  const current=(await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"=$1,"InternalDispatchEnabled"=$2,"ExternalDispatchEnabled"=$6,"ApprovalReference"=$3,
-   "ApprovedBy"=$4,"ExpiresAt"=$5,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1 RETURNING *`,[mode,b.internalDispatchEnabled,reference,enabled?req.user.id:null,expiry,external])).rows[0];
+  const current=(await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"=$1,"InternalDispatchEnabled"=$2,"ExternalDispatchEnabled"=$6,"RoutingEnabled"=$7,"CompletionEnabled"=$8,"ApprovalReference"=$3,
+   "ApprovedBy"=$4,"ExpiresAt"=$5,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1 RETURNING *`,[mode,b.internalDispatchEnabled,reference,enabled?req.user.id:null,expiry,external,routing,completion])).rows[0];
   await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","OldData","NewData") VALUES ($1,'USER','V3_AUTOMATION_CONTROL','AUTOMATION',$2::jsonb,$3::jsonb)`,[req.user.id,JSON.stringify(previous),JSON.stringify(current)]);
   return current;
  });res.json({control,machineExecutionAvailable:executionEnabled()});
