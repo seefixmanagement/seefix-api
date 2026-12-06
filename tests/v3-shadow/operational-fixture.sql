@@ -2,6 +2,8 @@
 ALTER TABLE dbo."MaintenanceRequests" ADD COLUMN "Id" uuid;
 CREATE TABLE dbo."Users" ("Id" uuid PRIMARY KEY,"Role" text,"IsActive" boolean,"PasswordHash" text);
 CREATE TABLE dbo."Skills" ("Id" uuid PRIMARY KEY,"IsActive" boolean);
+CREATE TABLE dbo."DamageCategories" ("Id" uuid PRIMARY KEY,"Name" text,"IsActive" boolean,"DefaultRequiredService" text,"DefaultRequiredCapability" text);
+CREATE TABLE dbo."CategorySkillRequirements" ("CategoryId" uuid,"SkillId" uuid,"MinimumProficiencyLevel" smallint,"IsRequired" boolean,"IsLeadSkill" boolean);
 CREATE TABLE dbo."MaintenanceReviews" ("Id" uuid PRIMARY KEY,"Status" text,"Decision" text,"FinalUrgency" text);
 CREATE TABLE dbo."MaintenanceRequestSkills" ("MaintenanceRequestId" uuid,"SkillId" uuid,"MinimumProficiencyLevel" smallint,"IsRequired" boolean,"IsLeadSkill" boolean);
 CREATE TABLE dbo."ProcurementHandoffs" ("Id" uuid PRIMARY KEY,"MaintenanceReviewId" uuid,"Status" text);
