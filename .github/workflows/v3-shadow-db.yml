@@ -96,6 +96,7 @@ jobs:
       - run: node tests/v3-shadow/operational-api.mjs
       - run: node tests/v3-shadow/workflow-concurrency.mjs
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/dispatch-business-fixture.sql
+      - run: node tests/v3-shadow/policy-governance.mjs
       - run: node tests/v3-shadow/internal-dispatch.mjs
       - run: node tests/v3-shadow/dispatch-concurrency.mjs
       - run: node tests/v3-shadow/external-dispatch.mjs
