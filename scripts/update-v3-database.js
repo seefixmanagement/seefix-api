@@ -12,6 +12,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const migrations = [
   "2026-12-06-v3-shadow-policy.sql",
   "2026-12-06-v3-operational-facts.sql",
+  "2026-12-06-v3-workflow-queue.sql",
 ];
 const base = {
   Reports: "Id ReportNo Status AgentStatus ScopeDecision CreatedAt AiNeedsReview AiRecommendedUrgency AiCategory AgentAttemptCount RiskImmediateDanger RiskElectricalExposure RiskFireOrSmokeIndicator RiskStructuralInstabilityIndicator RiskActiveFlooding RiskBlockedAccessOrExit",
@@ -27,6 +28,7 @@ const base = {
   v_ReportPriorityLive: "Id LivePriorityScore",
 };
 const added = {
+  V3WorkflowJobs: "Id TaskType EntityId RevisionKey Priority Status AvailableAt Attempts MaxAttempts LeaseOwner LeaseUntil LastReason CreatedAt UpdatedAt",
   V3PolicyVersions: "Version Status Rules CreatedAt",
   V3ShadowDecisions: "Id EntityId ReferenceNo Phase PolicyVersion Facts FactHash Action RuleIds Reason Priority CreatedAt",
   V3WorkerQualifications: "UserId SkillId Proficiency EvidenceReference VerifiedBy VerifiedAt ExpiresAt RevokedAt",
@@ -69,6 +71,9 @@ export async function applyV3(c) {
     if(policy.rows[0]?.valid!==true) throw Error("Seeded policy does not match the released draft.");
     const fn=await c.query(`SELECT to_regprocedure('dbo."V3RunShadowOnce"()') IS NOT NULL AS ready`);
     if(!fn.rows[0].ready) throw Error("Shadow function not installed.");
+    const queue=await c.query(`SELECT to_regprocedure('dbo."V3ClaimWorkflowJob"(text,integer)') IS NOT NULL
+       AND to_regprocedure('dbo."V3FinishWorkflowJob"(bigint,text,integer,text,text)') IS NOT NULL AS ready`);
+    if(!queue.rows[0].ready) throw Error("Workflow queue functions not installed.");
     await c.query("COMMIT");
     return {tables:Object.keys(added).length,rules:policy.rows[0].count,migrations:migrations.length};
   } catch(e) { await c.query("ROLLBACK").catch(()=>{}); throw e; }
@@ -96,7 +101,7 @@ async function main(){
     const actual=await c.query("SELECT current_database() AS db, current_setting('transaction_read_only') AS read_only");
     if(actual.rows[0].db!==db || actual.rows[0].read_only!=="off") throw Error("Database identity or writeability check failed.");
     console.log("Target: "+target);
-    console.log("This applies both released V3 migrations, without backup. Existing business workflow stays unchanged.");
+    console.log("This applies all released V3 migrations, without backup. Existing business workflow stays unchanged.");
     if(expected===null){
       const rl=createInterface({input:process.stdin,output:process.stdout});
       try{expected=(await rl.question("Type the exact target shown above to apply: ")).trim();}finally{rl.close();}
