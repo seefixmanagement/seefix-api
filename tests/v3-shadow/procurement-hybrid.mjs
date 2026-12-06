@@ -59,13 +59,17 @@ try{
  assert.equal((await tx(c=>dispatchPreview(c,order.Id))).action,"WAIT_DEPENDENCY");
  assert.equal((await executeWorkflowJob(lease)).status,"STALE_LEASE");
  // Assisted mode may record a recommendation but may not mutate the order.
- await query(`UPDATE dbo."V3AutomationControl" SET "Mode"='ASSISTED',"Revision"="Revision"+1 WHERE "Id"=1`);
+ await query(`UPDATE dbo."V3AutomationControl" SET "Mode"='ASSISTED',"HybridDispatchEnabled"=false,"Revision"="Revision"+1 WHERE "Id"=1`);
  const advice=await executeWorkflowJob(await claim(order.Id));assert.ok(["HUMAN_REVIEW_REQUIRED","WAITING_DEPENDENCY"].includes(advice.status));
  assert.equal((await query('SELECT "Status" FROM dbo."WorkOrders" WHERE "Id"=$1',[order.Id])).rows[0].Status,"PENDING_ASSIGNMENT");
  assert.ok((await query('SELECT 1 FROM dbo."V3JobAdvice" a JOIN dbo."V3WorkflowJobs" j ON j."Id"=a."JobId" WHERE j."EntityId"=$1 AND a."Mode"=\'ASSISTED\'',[order.Id])).rowCount>0);
  // A provisional text safety concern may be processed without any model call.
- await query(`UPDATE dbo."Reports" SET "Description"='sparking exposed live wire' WHERE "Id"=$1`,[order.ReportId]);
- const safety=await tx(runSafetyOnce);assert.ok(["COMPLETED","IDLE"].includes(safety.status));
+ const hazard=(await query(`SELECT "Id" FROM dbo."Reports" WHERE "Status" IN ('SUBMITTED','PENDING_REVIEW') AND "AgentStatus"<>'COMPLETED' LIMIT 1`)).rows[0];
+ if(hazard){
+  await query(`UPDATE dbo."Reports" SET "Description"='sparking exposed live wire' WHERE "Id"=$1`,[hazard.Id]);
+  for(let i=0;i<100;i++){const result=await tx(runSafetyOnce);if(result.status==="IDLE")break;}
+  assert.ok((await query('SELECT 1 FROM dbo."V3SafetyEscalations" WHERE "ReportId"=$1 AND "Signal"=\'REPORTER_TEXT\'',[hazard.Id])).rowCount);
+ }
  const a=presentReport({Status:"NO_ACTION",ReviewedBy:SYSTEM_ACTOR});assert.equal(a.decisionSource,"AUTOMATED_POLICY");assert.match(a.screening.message,/approved maintenance policy/);
  const rejected=(await query(`SELECT "Id"::text AS id FROM dbo."V3ImageChecks" WHERE "Status"<>'PASS' LIMIT 1`)).rows[0];
  if(rejected){const reviewed=await tx(c=>recordEvidenceReview(c,sup,rejected.id,{disposition:"REPLACE_REQUIRED",evidenceReference:"Fixture supervisor review"}));assert.equal(reviewed.Disposition,"REPLACE_REQUIRED");assert.notEqual((await query('SELECT "Status" FROM dbo."V3ImageChecks" WHERE "Id"=$1',[rejected.id])).rows[0].Status,"PASS");}
