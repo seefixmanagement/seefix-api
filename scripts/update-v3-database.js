@@ -13,6 +13,7 @@ const migrations = [
   "2026-12-06-v3-shadow-policy.sql",
   "2026-12-06-v3-operational-facts.sql",
   "2026-12-06-v3-workflow-queue.sql",
+  "2026-12-06-v3-workflow-discovery.sql",
 ];
 const base = {
   Reports: "Id ReportNo Status AgentStatus ScopeDecision CreatedAt AiNeedsReview AiRecommendedUrgency AiCategory AgentAttemptCount RiskImmediateDanger RiskElectricalExposure RiskFireOrSmokeIndicator RiskStructuralInstabilityIndicator RiskActiveFlooding RiskBlockedAccessOrExit",
@@ -28,7 +29,7 @@ const base = {
   v_ReportPriorityLive: "Id LivePriorityScore",
 };
 const added = {
-  V3WorkflowJobs: "Id TaskType EntityId RevisionKey Priority Status AvailableAt Attempts MaxAttempts LeaseOwner LeaseUntil LastReason CreatedAt UpdatedAt",
+  V3WorkflowJobs: "Facts Id TaskType EntityId RevisionKey Priority Status AvailableAt Attempts MaxAttempts LeaseOwner LeaseUntil LastReason CreatedAt UpdatedAt",
   V3PolicyVersions: "Version Status Rules CreatedAt",
   V3ShadowDecisions: "Id EntityId ReferenceNo Phase PolicyVersion Facts FactHash Action RuleIds Reason Priority CreatedAt",
   V3WorkerQualifications: "UserId SkillId Proficiency EvidenceReference VerifiedBy VerifiedAt ExpiresAt RevokedAt",
@@ -74,6 +75,10 @@ export async function applyV3(c) {
     const queue=await c.query(`SELECT to_regprocedure('dbo."V3ClaimWorkflowJob"(text,integer)') IS NOT NULL
        AND to_regprocedure('dbo."V3FinishWorkflowJob"(bigint,text,integer,text,text)') IS NOT NULL AS ready`);
     if(!queue.rows[0].ready) throw Error("Workflow queue functions not installed.");
+    const discovery=await c.query(`SELECT to_regclass('dbo."V3WorkflowCandidates"') IS NOT NULL
+       AND to_regprocedure('dbo."V3DiscoverWorkflowJobs"()') IS NOT NULL
+       AND to_regprocedure('dbo."V3EvaluateWorkflowJob"(bigint,text,integer)') IS NOT NULL AS ready`);
+    if(!discovery.rows[0].ready) throw Error("Workflow discovery functions not installed.");
     await c.query("COMMIT");
     return {tables:Object.keys(added).length,rules:policy.rows[0].count,migrations:migrations.length};
   } catch(e) { await c.query("ROLLBACK").catch(()=>{}); throw e; }
