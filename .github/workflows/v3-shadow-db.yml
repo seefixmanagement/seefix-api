@@ -1,0 +1,46 @@
+name: V3 shadow policy database tests
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'db/migrations/2026-12-06-v3-shadow-policy.sql'
+      - 'tests/v3-shadow/**'
+      - '.github/workflows/v3-shadow-db.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'db/migrations/2026-12-06-v3-shadow-policy.sql'
+      - 'tests/v3-shadow/**'
+      - '.github/workflows/v3-shadow-db.yml'
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: seefix_shadow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d seefix_shadow_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: test
+      PGPASSWORD: fixture-only
+      PGDATABASE: seefix_shadow_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/fixture.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -f db/migrations/2026-12-06-v3-shadow-policy.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -f db/migrations/2026-12-06-v3-shadow-policy.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/assertions.sql
