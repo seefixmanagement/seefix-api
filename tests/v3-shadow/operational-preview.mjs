@@ -17,6 +17,18 @@ try {
  await c.query(`INSERT INTO dbo."V3WorkerQualifications" ("UserId","SkillId","Proficiency","EvidenceReference","VerifiedBy","ExpiresAt") VALUES ($1,$2,3,'fixture',$3,now()+interval '5 hours')`,[worker,skill,supervisor]);
  await c.query(`INSERT INTO dbo."V3WorkerAvailability" ("UserId","AvailableFrom","AvailableUntil","RecordedBy") VALUES ($1,now(),now()+interval '5 hours',$2)`,[worker,supervisor]);
  assert.equal((await expect(internal,"RECOMMEND_INTERNAL")).leadUserId,worker);
+ // Each verified resource is independently required. No external inventory
+ // connector is necessary for a supervisor's evidence-backed readiness.
+ for(const field of ["MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady"]){
+  await c.query(`UPDATE dbo."V3DispatchReadiness" SET "${field}"=false WHERE "WorkOrderId"=$1`,[internal]);
+  await expect(internal,"WAIT_DEPENDENCY");
+  await c.query(`UPDATE dbo."V3DispatchReadiness" SET "${field}"=true WHERE "WorkOrderId"=$1`,[internal]);
+  await expect(internal,"RECOMMEND_INTERNAL");
+ }
+ await c.query(`UPDATE dbo."V3DispatchReadiness" SET "ExpiresAt"=now()-interval '1 second' WHERE "WorkOrderId"=$1`,[internal]);
+ await expect(internal,"WAIT_DEPENDENCY");
+ await c.query(`UPDATE dbo."V3DispatchReadiness" SET "ExpiresAt"=now()+interval '5 hours' WHERE "WorkOrderId"=$1`,[internal]);
+ await expect(internal,"RECOMMEND_INTERNAL");
  const leave=(await c.query(`INSERT INTO dbo."V3WorkerLeave" ("UserId","LeaveFrom","LeaveUntil","EvidenceReference","RecordedBy") VALUES ($1,now()+interval '90 minutes',now()+interval '120 minutes','approved fixture leave',$2) RETURNING "Id"`,[worker,supervisor])).rows[0];
  await expect(internal,"WAIT_DEPENDENCY");
  await c.query('UPDATE dbo."V3WorkerLeave" SET "RevokedAt"=now() WHERE "Id"=$1',[leave.Id]);
