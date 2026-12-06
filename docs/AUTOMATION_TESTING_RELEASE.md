@@ -1,0 +1,46 @@
+# Automation test-release scope and outstanding gates (2026-12-06)
+
+## Scope
+Spatial mapping (tracker 13.01) is a separate panel correction, not a dependency of automated dispatch. Use current registered location identifiers and do not fabricate geometry.
+
+Resource readiness (02.05) is implemented through the existing authorized supervisor's revision-bound attestation of material, equipment, site access and authorization. Each must be true, current, unexpired, and attributable before dispatch. A missing or false fact waits; changing the verified facts wakes the workflow. A separate inventory/ERP integration is optional and not a release prerequisite. No stock, actual skills, staff schedule, or campus approval is inferred from public knowledge.
+
+## Before the one-time owner setup
+- Review the CI-verified candidate commits for all five repositories. Keep production autonomous switches off.
+- Obtain an isolated current-schema test database, test-only accounts and explicit demo policy/operational records. Do not seed fictional records into live campus data.
+- From the API repository, inspect the selected database without modification:
+  `node scripts/update-database.js --env-file <isolated-env-file> --check-only`
+  The output reports missing base columns, Automation columns and key functions. A compatible base is not a proof of complete live-schema parity. No database password is printed.
+- In the isolated environment only, run the same updater with the exact confirmed target, without --check-only. It applies the 12 released migrations together. Check again after applying.
+- Configure the real detector and shared machine execution key in API/Worker environment during the consolidated setup. No credential in mobile/web. A mock detector is acceptable only for isolated workflow tests; never count it as real authenticity accuracy.
+- Deploy the tested API and Web Admin builds, test Mobile Reporter build, and update existing Rust/Worker services once. Keep the existing Ollama model unless benchmark results justify changes.
+- Import reviewed public reference summaries, approve test matrix and narrowly scoped capability/completion policies, record verified test staff shifts/qualifications and actual or clearly labelled fixture readiness.
+- Use JOB_AUTOMATION_WORKFLOW=on and JOB_AUTOMATION_SHADOW=off for the durable queue. Start in SHADOW, verify current worker heartbeat, then enable only the paths being tested. The independent safety lane is opt-in with JOB_SAFETY_TRIAGE. Do not enable all paths in production solely on the strength of fixture CI.
+
+## Acceptance checks
+1. Report upload (direct and multipart); real detector PASS, rejected/inconclusive and outage.
+2. Routine internal routing, four independently verified readiness gates, qualified available crew and one reservation per active assignment.
+3. Wait on missing worker/resources; resume on verified change; safe manual reset.
+4. Procurement review, approved outcome, external/hybrid assignment; actual delivery and acknowledgment recorded before manual start.
+5. Duplicate/no-action independent evidence; critical risk must be referred for human review.
+6. Completion evidence version/digest, repair/rework and required independent sign-off.
+7. Action Center: all open tasks default, current-revision exceptions only on request, role scope, outage fallback, pause.
+8. Advisory KB/RAG: document provenance, revoked/stale references excluded, no executable policy created from references.
+9. Real AI laptop: repeated single/multi-image critical and routine assessments, queue wait and safety alert timing, end-to-end latency. Record actual results, never extrapolate fixture measurements.
+10. Production activation only after separate release approval, actual data verification and smoke tests.
+
+## What is still not certified
+The 204-entry defect catalog is draft review material; no technical institutional validation asserted. Current Neon schema rehearsal, real detector accuracy, real Ollama performance, full cross-component browser/device regression, actual historical agreement and production cutover remain release gates. Source-level or isolated CI success does not certify any of these.
+
+## Local inference benchmark (no database writes)
+The Rust repository now contains `examples/assessment_benchmark.rs`. Create a JSON manifest of independently reviewed cases, each containing `id`, `images` (1–5 authorized local image paths relative to the manifest), and `expected_min_urgency` (Low, Medium, High or Critical). Use both routine and safety-critical examples and distinct single-/multi-photo cases; do not fabricate ground truth.
+
+From the Rust repository on the AI laptop with Ollama running:
+
+```powershell
+cargo run --release --example assessment_benchmark -- .\benchmark-cases.json .\benchmark-results.json 3
+```
+
+The command uses the same image preparation, contact sheet, compact visual assessment and hard safety floors, with a 75-second inference deadline. It does not read/write Neon, test detector accuracy or measure service queue latency. Run in a controlled test session so it does not compete with campus jobs. It records actual per-case output, minimum urgency agreement, latency percentiles and failures. A minimum-urgency pass is not a complete accuracy assessment.
+
+The completion worker now sends all 1–5 original images and 1–5 completion images in separate before/after groups. The API recognizes the new maintenance-visual-evidence-2 contract and checks submitted/distinct counts against current authenticated evidence; legacy v1 only covers single-before cases. Incomplete coverage or duplicate bytes cannot authorize automatic closure. Qualified sign-off remains mandatory where required. Real multi-view model accuracy still needs acceptance.

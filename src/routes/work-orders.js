@@ -1,10 +1,10 @@
-import { getHybridPlan,saveHybridPlan,resetExternalDispatch } from "../services/v3-hybrid-dispatch.js";
-import { screenUploads, bindImageChecks } from "../services/v3-image-authenticity.js";
+import { getHybridPlan,saveHybridPlan,resetExternalDispatch } from "../services/automation-hybrid-dispatch.js";
+import { screenUploads, bindImageChecks } from "../services/automation-image-authenticity.js";
 import { createHash } from "node:crypto";
 import { Router } from "express";
-import { dispatchPreview } from "../services/v3-dispatch-preview.js";
+import { dispatchPreview } from "../services/automation-dispatch-preview.js";
 import { assignWorkOrder } from "../services/work-order-assignment.js";
-import { currentExternalDispatch, externalDispatchSchemaReady, recordExternalDelivery } from "../services/v3-external-dispatch.js";
+import { currentExternalDispatch, externalDispatchSchemaReady, recordExternalDelivery } from "../services/automation-external-dispatch.js";
 import { workOrderAccess, reservationSchemaReady } from "../services/work-order-access.js";
 import { config } from "../config.js";
 import { query, withTransaction } from "../database.js";
@@ -46,8 +46,8 @@ router.get("/", WORK_ROLES, cachedGet({ domains: ["work_orders", "reports"], sco
   try {
     const paging = pageParams(req.query);
     const crewAccess = req.user.role==="WORKER"&&await reservationSchemaReady();
-    const crewScope=crewAccess?` OR EXISTS (SELECT 1 FROM dbo."V3DispatchReservations" rr WHERE rr."WorkOrderId"=wo."Id" AND rr."UserId"=$2 AND rr."ReleasedAt" IS NULL AND wo."Status" NOT IN (\'COMPLETED\',\'CANCELLED\'))`:"";
-    const externalScope=req.user.role==="WORKER"&&await externalDispatchSchemaReady({query})?` OR EXISTS (SELECT 1 FROM dbo."V3ExternalDispatches" ed WHERE ed."WorkOrderId"=wo."Id" AND ed."AssignedAt"=wo."AssignedAt" AND ed."ProcurementOutcomeId"=wo."ProcurementOutcomeId" AND ed."CoordinatorUserId"=$2 AND wo."Status" NOT IN (\'COMPLETED\',\'CANCELLED\'))`:"";
+    const crewScope=crewAccess?` OR EXISTS (SELECT 1 FROM dbo."DispatchReservations" rr WHERE rr."WorkOrderId"=wo."Id" AND rr."UserId"=$2 AND rr."ReleasedAt" IS NULL AND wo."Status" NOT IN (\'COMPLETED\',\'CANCELLED\'))`:"";
+    const externalScope=req.user.role==="WORKER"&&await externalDispatchSchemaReady({query})?` OR EXISTS (SELECT 1 FROM dbo."ExternalDispatches" ed WHERE ed."WorkOrderId"=wo."Id" AND ed."AssignedAt"=wo."AssignedAt" AND ed."ProcurementOutcomeId"=wo."ProcurementOutcomeId" AND ed."CoordinatorUserId"=$2 AND wo."Status" NOT IN (\'COMPLETED\',\'CANCELLED\'))`:"";
     const r = await query(
       `SELECT wo."Id" AS id,wo."WorkOrderNo" AS "workOrderNo",wo."Status" AS status,wo."AssignedPartyName" AS "assignedPartyName",wo."ResponsibleLeadName" AS "responsibleLeadName",wo."PlannedStartAt" AS "plannedStartAt",wo."Deadline" AS deadline,wo."CompletionAgentStatus" AS "completionAgentStatus",wo."CreatedAt" AS "createdAt",r."ReportNo" AS "reportNo",mr."RequestNo" AS "requestNo" FROM "dbo"."WorkOrders" wo JOIN "dbo"."Reports" r ON r."Id"=wo."ReportId" JOIN "dbo"."MaintenanceRequests" mr ON mr."Id"=wo."MaintenanceRequestId" WHERE ($1::text IS NULL OR wo."Status"=$1) AND ($2::uuid IS NULL OR wo."ResponsibleLeadUserId"=$2${crewScope}${externalScope}) ORDER BY wo."CreatedAt" DESC, wo."Id" DESC LIMIT $3 OFFSET $4`,
       [
@@ -154,7 +154,7 @@ router.post("/:id/start", WORK_ROLES, async (req, res, next) => {
       await c.query("SELECT pg_advisory_xact_lock(83731006)");
       await workOrderAccess(req.params.id,req.user,{db:c});
       const external=await currentExternalDispatch(c,req.params.id);
-      if(external&&external.Status!=="ACKNOWLEDGED")throw new ApiError(409,"External delivery and acknowledgment required before starting work.","V3_EXTERNAL_ACK_REQUIRED");
+      if(external&&external.Status!=="ACKNOWLEDGED")throw new ApiError(409,"External delivery and acknowledgment required before starting work.","AUTOMATION_EXTERNAL_ACK_REQUIRED");
       const result = await c.query(
         `UPDATE "dbo"."WorkOrders" SET "Status"='IN_PROGRESS',"StartedBy"=COALESCE("StartedBy",$2),"StartedAt"=COALESCE("StartedAt",NOW()),"UpdatedAt"=NOW() WHERE "Id"=$1 AND "Status"='ASSIGNED' RETURNING *`,
         [req.params.id, req.user.id],

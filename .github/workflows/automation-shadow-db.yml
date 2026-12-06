@@ -1,0 +1,147 @@
+name: Automation shadow policy database tests
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'db/migrations/2026-12-06-automation-shadow-policy.sql'
+      - 'db/migrations/2026-12-06-automation-operational-facts.sql'
+      - 'db/migrations/2026-12-06-automation-workflow-queue.sql'
+      - 'db/migrations/2026-12-06-automation-workflow-discovery.sql'
+      - 'db/migrations/2026-12-06-automation-internal-dispatch.sql'
+      - 'db/migrations/2026-12-06-automation-external-dispatch.sql'
+      - 'db/migrations/2026-12-06-automation-image-authenticity.sql'
+      - 'db/migrations/2026-12-06-automation-policy-governance.sql'
+      - 'db/migrations/2026-12-06-automation-decisions.sql'
+      - 'db/migrations/2026-12-06-automation-hybrid-dispatch.sql'
+      - 'db/migrations/2026-12-06-automation-observability.sql'
+      - 'db/migrations/2026-12-06-automation-knowledge.sql'
+      - 'src/services/automation-knowledge.js'
+      - 'src/routes/automation-knowledge.js'
+      - 'src/routes/maintenance.js'
+      - 'src/services/automation-observability.js'
+      - 'src/services/automation-hybrid-dispatch.js'
+      - 'src/services/automation-decisions.js'
+      - 'src/services/maintenance-decisions.js'
+      - 'src/services/procurement-service.js'
+      - 'src/services/work-order-service.js'
+      - 'src/routes/automation-decisions.js'
+      - 'src/services/automation-policy-governance.js'
+      - 'src/routes/automation-policies.js'
+      - 'src/services/automation-image-authenticity.js'
+      - 'src/services/automation-external-dispatch.js'
+      - 'src/services/work-order-access.js'
+      - 'src/services/automation-workflow-execution.js'
+      - 'src/services/work-order-assignment.js'
+      - 'src/routes/automation-workflow.js'
+      - 'src/services/automation-dispatch-*.js'
+      - 'scripts/update-database.js'
+      - 'scripts/rename-automation-schema.js'
+      - 'tests/automation-shadow/**'
+      - '.github/workflows/automation-shadow-db.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'db/migrations/2026-12-06-automation-shadow-policy.sql'
+      - 'db/migrations/2026-12-06-automation-operational-facts.sql'
+      - 'db/migrations/2026-12-06-automation-workflow-queue.sql'
+      - 'db/migrations/2026-12-06-automation-workflow-discovery.sql'
+      - 'db/migrations/2026-12-06-automation-internal-dispatch.sql'
+      - 'db/migrations/2026-12-06-automation-external-dispatch.sql'
+      - 'db/migrations/2026-12-06-automation-image-authenticity.sql'
+      - 'db/migrations/2026-12-06-automation-policy-governance.sql'
+      - 'db/migrations/2026-12-06-automation-decisions.sql'
+      - 'db/migrations/2026-12-06-automation-hybrid-dispatch.sql'
+      - 'db/migrations/2026-12-06-automation-observability.sql'
+      - 'db/migrations/2026-12-06-automation-knowledge.sql'
+      - 'src/services/automation-knowledge.js'
+      - 'src/routes/automation-knowledge.js'
+      - 'src/routes/maintenance.js'
+      - 'src/services/automation-observability.js'
+      - 'src/services/automation-hybrid-dispatch.js'
+      - 'src/services/automation-decisions.js'
+      - 'src/services/maintenance-decisions.js'
+      - 'src/services/procurement-service.js'
+      - 'src/services/work-order-service.js'
+      - 'src/routes/automation-decisions.js'
+      - 'src/services/automation-policy-governance.js'
+      - 'src/routes/automation-policies.js'
+      - 'src/services/automation-image-authenticity.js'
+      - 'src/services/automation-external-dispatch.js'
+      - 'src/services/work-order-access.js'
+      - 'src/services/automation-workflow-execution.js'
+      - 'src/services/work-order-assignment.js'
+      - 'src/routes/automation-workflow.js'
+      - 'src/services/automation-dispatch-*.js'
+      - 'scripts/update-database.js'
+      - 'scripts/rename-automation-schema.js'
+      - 'tests/automation-shadow/**'
+      - '.github/workflows/automation-shadow-db.yml'
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: seefix_shadow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d seefix_shadow_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: test
+      PGPASSWORD: fixture-only
+      PGDATABASE: seefix_shadow_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/fixture.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -f db/migrations/2026-12-06-automation-shadow-policy.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -f db/migrations/2026-12-06-automation-shadow-policy.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/assertions.sql
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.17.1'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Rehearse in-place upgrade of the previously released schema
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE seefix_automation_rename_test'
+          PGDATABASE=seefix_automation_rename_test node tests/automation-shadow/legacy-rename.mjs
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/operational-fixture.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/operational-auth-fixture.sql
+      - run: node tests/automation-shadow/schema-preflight.mjs before
+      - name: Apply all Automation migrations atomically and verify replay
+        run: |
+          printf 'DATABASE_URL=postgresql://test:fixture-only@localhost:5432/seefix_shadow_test\n' > "$RUNNER_TEMP/automation-fixture.env"
+          node scripts/update-database.js --env-file "$RUNNER_TEMP/automation-fixture.env" --confirm-target localhost:5432/seefix_shadow_test
+          node scripts/update-database.js --env-file "$RUNNER_TEMP/automation-fixture.env" --confirm-target localhost:5432/seefix_shadow_test
+      - run: node tests/automation-shadow/schema-preflight.mjs after
+      - run: node tests/automation-shadow/operational-preview.mjs
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/workflow-queue.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/workflow-discovery.sql
+      - run: node tests/automation-shadow/operational-api.mjs
+      - run: node tests/automation-shadow/workflow-concurrency.mjs
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/dispatch-business-fixture.sql
+      - run: node tests/automation-shadow/policy-governance.mjs
+      - run: node tests/automation-shadow/internal-dispatch.mjs
+      - run: node tests/automation-shadow/dispatch-concurrency.mjs
+      - run: node tests/automation-shadow/external-dispatch.mjs
+      - run: node tests/automation-shadow/image-authenticity.mjs
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/decision-business-fixture.sql
+      - run: node tests/automation-shadow/decisions.mjs
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/procurement-hybrid-fixture.sql
+      - run: node tests/automation-shadow/procurement-hybrid.mjs
+      - run: node tests/automation-shadow/knowledge.mjs
+      - run: node tests/automation-shadow/action-exceptions.mjs

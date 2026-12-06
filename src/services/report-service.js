@@ -1,4 +1,4 @@
-import { screenUploads, bindImageChecks } from "./v3-image-authenticity.js";
+import { screenUploads, bindImageChecks } from "./automation-image-authenticity.js";
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
 import { withTransaction, query } from "../database.js";

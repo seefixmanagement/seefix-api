@@ -16,7 +16,7 @@ Object.assign(process.env, {
   CLOUDINARY_API_KEY: "key",
   CLOUDINARY_API_SECRET: "secret",
   OUTBOX_DISPATCHER: "off",
-  V3_IMAGE_AUTHENTICITY: "off",
+  IMAGE_AUTHENTICITY_ENABLED: "off",
 });
 const { app } = await import("../src/app.js");
 const { pool } = await import("../src/database.js");
@@ -73,7 +73,7 @@ async function run(sql, params = [], tx = null) {
     tx.pending.push(...params.filter(isAssetId));
     return { rows: [{ Id: "doc-row" }], rowCount: 1 };
   }
-  if(sql.includes('INSERT INTO dbo."V3ImageChecks"'))return {rows:[{Id:"1"}],rowCount:1};
+  if(sql.includes('INSERT INTO dbo."ImageAuthenticityChecks"'))return {rows:[{Id:"1"}],rowCount:1};
   if (/^\s*(INSERT|UPDATE)/.test(sql)) {
     return {
       rows: [{ id: "r1", reportNo: "RPT-1", status: "SUBMITTED", createdAt: new Date(), Id: WORK_ORDER, WorkOrderNo: "WO-1", ReportId: "r1", CompletionSubmittedAt: new Date() }],
@@ -196,7 +196,7 @@ test("concurrent requests attaching one upload to different record types: exactl
 
 test("server authenticity gate rejects both upload paths and ignores client claims; valid provider evidence binds in transaction",async()=>{
  const oldFetch=globalThis.fetch, original=Buffer.from([255,216,255]),digest=createHash("sha256").update(original).digest("hex");
- Object.assign(process.env,{V3_IMAGE_AUTHENTICITY:"enforce",V3_IMAGE_DETECTOR_URL:"https://detector.example.invalid/check",V3_IMAGE_DETECTOR_KEY:"fixture-key-not-production",V3_IMAGE_DETECTOR_VERSION:"fixture-v1"});
+ Object.assign(process.env,{IMAGE_AUTHENTICITY_ENABLED:"enforce",IMAGE_DETECTOR_URL:"https://detector.example.invalid/check",IMAGE_DETECTOR_KEY:"fixture-key-not-production",IMAGE_DETECTOR_VERSION:"fixture-v1"});
  let verdict="SUSPECTED_SYNTHETIC",wrongDigest=false;
  globalThis.fetch=async(url,options)=>{
   if(String(url).startsWith("https://res.cloudinary.com/demo/image/upload/v123/"))return new Response(original);
@@ -222,6 +222,6 @@ test("server authenticity gate rejects both upload paths and ignores client clai
   const done=await postJson(workPath,USERS.worker,{imagePublicIds:[completion],repairNotes:"screen accepted"});
   assert.equal(done.status,200,await done.clone().text());
   assert.ok(db.attached.has(report)&&db.attached.has(completion));
-  assert.ok(db.log.some(x=>x.includes('UPDATE dbo."V3ImageChecks" SET "EntityId"')));
- }finally{globalThis.fetch=oldFetch;process.env.V3_IMAGE_AUTHENTICITY="off";}
+  assert.ok(db.log.some(x=>x.includes('UPDATE dbo."ImageAuthenticityChecks" SET "EntityId"')));
+ }finally{globalThis.fetch=oldFetch;process.env.IMAGE_AUTHENTICITY_ENABLED="off";}
 });

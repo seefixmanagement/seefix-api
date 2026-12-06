@@ -1,7 +1,7 @@
 import { ApiError } from "../errors.js";
 import { notifyReporterForWorkOrder, notifyResponsibleLeadForWorkOrder } from "./notifications.js";
 
-// Shared assignment transaction for human and explicit V3 system actors.
+// Shared assignment transaction for human and explicit Automation system actors.
 export async function assignWorkOrder(client,{id,body={},actorId,allowReassign=true}) {
   await client.query("SELECT pg_advisory_xact_lock(83731006)");
   const current = await client.query(
@@ -124,31 +124,31 @@ export async function assignWorkOrder(client,{id,body={},actorId,allowReassign=t
     }
   }
 
-  // The V2 manual path still works before the final V3 schema is installed.
+  // The V2 manual path still works before the final Automation schema is installed.
   // An assigned automated crew cannot be silently replaced by the old form.
   if (row.Status === "ASSIGNED" && allowReassign) {
-    const externalReady=(await client.query(`SELECT to_regclass('dbo."V3ExternalDispatches"') IS NOT NULL AS ready`)).rows[0]?.ready;
-    if(externalReady&&(await client.query(`SELECT 1 FROM dbo."V3ExternalDispatches" d JOIN dbo."WorkOrders" w ON w."Id"=d."WorkOrderId" AND w."AssignedAt"=d."AssignedAt" WHERE w."Id"=$1`,[row.Id])).rowCount)throw new ApiError(409,"Automated external assignment requires Procurement outcome correction before reassignment.","V3_EXTERNAL_OVERRIDE_REQUIRED");
-    const available = (await client.query(`SELECT to_regclass('dbo."V3DispatchReservations"') IS NOT NULL AS ready`)).rows[0]?.ready;
+    const externalReady=(await client.query(`SELECT to_regclass('dbo."ExternalDispatches"') IS NOT NULL AS ready`)).rows[0]?.ready;
+    if(externalReady&&(await client.query(`SELECT 1 FROM dbo."ExternalDispatches" d JOIN dbo."WorkOrders" w ON w."Id"=d."WorkOrderId" AND w."AssignedAt"=d."AssignedAt" WHERE w."Id"=$1`,[row.Id])).rowCount)throw new ApiError(409,"Automated external assignment requires Procurement outcome correction before reassignment.","AUTOMATION_EXTERNAL_OVERRIDE_REQUIRED");
+    const available = (await client.query(`SELECT to_regclass('dbo."DispatchReservations"') IS NOT NULL AS ready`)).rows[0]?.ready;
     if (available) {
-      const reservations = (await client.query(`SELECT * FROM dbo."V3DispatchReservations" WHERE "WorkOrderId"=$1 AND "ReleasedAt" IS NULL ORDER BY "UserId" FOR UPDATE`,[row.Id])).rows;
+      const reservations = (await client.query(`SELECT * FROM dbo."DispatchReservations" WHERE "WorkOrderId"=$1 AND "ReleasedAt" IS NULL ORDER BY "UserId" FOR UPDATE`,[row.Id])).rows;
       if (reservations.length) {
         const reason = typeof body.reason === "string" ? body.reason.trim() : "";
         if (body.overrideAutomation !== true || reason.length < 3 || reason.length > 500)
-          throw new ApiError(409,"Explicit automation override and a reason (3–500 characters) are required to replace a reserved crew.","V3_OVERRIDE_REQUIRED");
+          throw new ApiError(409,"Explicit automation override and a reason (3–500 characters) are required to replace a reserved crew.","AUTOMATION_OVERRIDE_REQUIRED");
         if (typeof body.expectedAssignedAt !== "string" || !Number.isFinite(Date.parse(body.expectedAssignedAt)) ||
             Date.parse(body.expectedAssignedAt) !== new Date(row.AssignedAt).getTime())
-          throw new ApiError(409,"Assignment changed. Refresh before overriding the automated crew.","V3_ASSIGNMENT_CHANGED");
+          throw new ApiError(409,"Assignment changed. Refresh before overriding the automated crew.","AUTOMATION_ASSIGNMENT_CHANGED");
         const actor = (await client.query(`SELECT "Role","IsActive" FROM dbo."Users" WHERE "Id"=$1 FOR SHARE`,[actorId])).rows[0];
         if (!actor?.IsActive || !["ADMIN","MAINTENANCE_SUPERVISOR"].includes(actor.Role))
           throw new ApiError(403,"Only a Maintenance Supervisor or Admin can override automated crew reservations.","FORBIDDEN");
         const ids=reservations.map(r=>r.UserId);
         // The complete original crew is retained in the SYSTEM assignment audit
         // and in the override audit. Remove only machine-created active roster rows.
-        const removed=(await client.query(`DELETE FROM dbo."WorkOrderPeople" WHERE "WorkOrderId"=$1 AND "UserId"=ANY($2::uuid[]) AND "Notes"='Assigned by SEEFIX V3 automation' RETURNING *`,[row.Id,ids])).rows;
-        await client.query(`UPDATE dbo."V3DispatchReservations" SET "ReleasedAt"=clock_timestamp() WHERE "WorkOrderId"=$1 AND "ReleasedAt" IS NULL`,[row.Id]);
+        const removed=(await client.query(`DELETE FROM dbo."WorkOrderPeople" WHERE "WorkOrderId"=$1 AND "UserId"=ANY($2::uuid[]) AND "Notes"='Assigned by SEEFIX automation' RETURNING *`,[row.Id,ids])).rows;
+        await client.query(`UPDATE dbo."DispatchReservations" SET "ReleasedAt"=clock_timestamp() WHERE "WorkOrderId"=$1 AND "ReleasedAt" IS NULL`,[row.Id]);
         await client.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","OldData","NewData","Metadata")
-          VALUES ($1,'USER','V3_DISPATCH_OVERRIDE','WORK_ORDER',$2,$3::jsonb,$4::jsonb,$5::jsonb)`,[actorId,row.Id,
+          VALUES ($1,'USER','AUTOMATION_DISPATCH_OVERRIDE','WORK_ORDER',$2,$3::jsonb,$4::jsonb,$5::jsonb)`,[actorId,row.Id,
           JSON.stringify({responsibleLeadUserId:row.ResponsibleLeadUserId,reservations,removedCrew:removed}),
           JSON.stringify({responsibleLeadUserId,assignedPartyName}),
           JSON.stringify({reason,scope:"REPLACE_AUTOMATED_CREW_WITH_MANUAL_ASSIGNMENT"})]);

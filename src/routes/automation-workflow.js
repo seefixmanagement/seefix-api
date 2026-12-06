@@ -1,0 +1,71 @@
+import { runSafetyOnce,operationalSchemaReady,evidenceReviewQueue,recordEvidenceReview } from "../services/automation-observability.js";
+import { createHash,timingSafeEqual } from "node:crypto";
+import { Router } from "express";
+import { query,withTransaction } from "../database.js";
+import { ApiError } from "../errors.js";
+import { requireAuth,requireRoles } from "../middleware/auth.js";
+import { activePolicy } from "../services/automation-policy-governance.js";
+import { executeWorkflowJob } from "../services/automation-workflow-execution.js";
+const router=Router();
+const digest=v=>createHash("sha256").update(v).digest();
+export function executionEnabled(env=process.env){return env.AUTOMATION_EXECUTION_ENABLED==="on"&&typeof env.AUTOMATION_EXECUTION_KEY==="string"&&env.AUTOMATION_EXECUTION_KEY.length>=32;}
+export function authorizedMachine(key,env=process.env){return executionEnabled(env)&&typeof key==="string"&&timingSafeEqual(digest(key),digest(env.AUTOMATION_EXECUTION_KEY));}
+router.post("/execute",async(req,res,next)=>{try{
+ if(!authorizedMachine(req.get("x-seefix-automation-key")))throw new ApiError(403,"Workflow execution unavailable.","AUTOMATION_EXECUTION_FORBIDDEN");
+ const {jobId,owner,attempt}=req.body??{};
+ if(typeof jobId!=="string"||!/^[1-9]\d{0,18}$/.test(jobId)||BigInt(jobId)>9223372036854775807n||typeof owner!=="string"||!/^automation-worker-[0-9a-f-]{36}$/.test(owner)||!Number.isInteger(attempt)||attempt<1||attempt>10)throw new ApiError(400,"Invalid job lease.","VALIDATION_ERROR");
+ res.json(await executeWorkflowJob({jobId,owner,attempt}));
+}catch(e){next(e);}});
+router.post("/safety",async(req,res,next)=>{try{
+ if(!authorizedMachine(req.get("x-seefix-automation-key")))throw new ApiError(403,"Safety workflow unavailable.","AUTOMATION_EXECUTION_FORBIDDEN");
+ res.json(await withTransaction(null,runSafetyOnce));
+}catch(e){next(e);}});
+router.use(requireAuth,requireRoles("ADMIN","MAINTENANCE_SUPERVISOR"));
+router.get("/evidence-reviews",async(_req,res,next)=>{try{
+ if(!await operationalSchemaReady({query}))return res.json({available:false,items:[]});
+ res.set("Cache-Control","no-store");res.json({available:true,items:await evidenceReviewQueue()});
+}catch(e){next(e);}});
+router.post("/evidence-reviews/:id",async(req,res,next)=>{try{
+ res.status(201).json({review:await withTransaction(req.user.id,c=>recordEvidenceReview(c,req.user.id,req.params.id,req.body??{}))});
+}catch(e){next(e);}});
+router.get("/control",async(_req,res,next)=>{try{
+ res.set("Cache-Control","no-store");
+ const r=await query('SELECT * FROM dbo."AutomationControl" WHERE "Id"=1');
+ res.json({control:r.rows[0],machineExecutionAvailable:executionEnabled()});
+}catch(e){next(e);}});
+router.put("/control",async(req,res,next)=>{try{
+ const b=req.body??{},mode=b.mode;
+ if(!["MANUAL","SHADOW","ASSISTED","AUTONOMOUS"].includes(mode)||typeof b.internalDispatchEnabled!=="boolean")throw new ApiError(400,"Explicit mode and dispatch setting required.","VALIDATION_ERROR");
+ const external=b.externalDispatchEnabled??false;
+ if(typeof external!=="boolean")throw new ApiError(400,"Explicit external dispatch setting required.","VALIDATION_ERROR");
+ const routing=b.routingEnabled??false,completion=b.completionEnabled??false;
+ if(typeof routing!=="boolean"||typeof completion!=="boolean")throw new ApiError(400,"Explicit routing and completion settings required.","VALIDATION_ERROR");
+ const hybrid=b.hybridDispatchEnabled??false;if(typeof hybrid!=="boolean")throw new ApiError(400,"Explicit hybrid dispatch setting required.","VALIDATION_ERROR");
+ const enabled=b.internalDispatchEnabled||external||routing||completion||hybrid;
+ let reference=null,expiry=null;
+ if(enabled){
+  reference=typeof b.approvalReference==="string"?b.approvalReference.trim():"";
+  expiry=new Date(b.expiresAt);
+  if(mode!=="AUTONOMOUS"||!executionEnabled()||!reference||reference.length>500||typeof b.expiresAt!=="string"||!Number.isFinite(expiry.getTime())||expiry.getTime()<=Date.now()||expiry.getTime()>Date.now()+366*86400000)throw new ApiError(400,"Active approved internal dispatch policy, expiry and machine configuration required.","AUTOMATION_APPROVAL_REQUIRED");
+ }
+ const control=await withTransaction(req.user.id,async c=>{
+  await c.query("SELECT pg_advisory_xact_lock(83731006)");
+  if(enabled){const policy=await activePolicy(c);if(!policy||policy.ApprovalReference!==reference||expiry.getTime()>new Date(policy.ExpiresAt).getTime())throw new ApiError(409,"Activate the exact approved matrix and use its reference and expiry.","AUTOMATION_POLICY_NOT_APPROVED");}
+  const previous=(await c.query('SELECT * FROM dbo."AutomationControl" WHERE "Id"=1 FOR UPDATE')).rows[0];
+  const current=(await c.query(`UPDATE dbo."AutomationControl" SET "Mode"=$1,"InternalDispatchEnabled"=$2,"ExternalDispatchEnabled"=$6,"RoutingEnabled"=$7,"CompletionEnabled"=$8,"HybridDispatchEnabled"=$9,"ApprovalReference"=$3,
+   "ApprovedBy"=$4,"ExpiresAt"=$5,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1 RETURNING *`,[mode,b.internalDispatchEnabled,reference,enabled?req.user.id:null,expiry,external,routing,completion,hybrid])).rows[0];
+  await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","OldData","NewData") VALUES ($1,'USER','AUTOMATION_AUTOMATION_CONTROL','AUTOMATION',$2::jsonb,$3::jsonb)`,[req.user.id,JSON.stringify(previous),JSON.stringify(current)]);
+  return current;
+ });res.json({control,machineExecutionAvailable:executionEnabled()});
+}catch(e){next(e);}});
+router.get("/jobs",async(_req,res,next)=>{try{
+ res.set("Cache-Control","no-store");
+ const counts=await query('SELECT "Status",count(*)::int AS count FROM dbo."AutomationWorkflowJobs" GROUP BY "Status" ORDER BY "Status"');
+ const ready=await operationalSchemaReady({query});
+ const recent=await query(ready?`SELECT j."Id"::text,j."TaskType",j."EntityId",j."Priority",j."Status",j."Attempts",j."LastReason",j."UpdatedAt",j."LeaseUntil",a."Action" AS "AdviceAction",a."Mode" AS "AdviceMode"
+ FROM dbo."AutomationWorkflowJobs" j LEFT JOIN dbo."AutomationJobAdvice" a ON a."JobId"=j."Id" ORDER BY j."UpdatedAt" DESC,j."Id" DESC LIMIT 50`:`SELECT "Id"::text,"TaskType","EntityId","Priority","Status","Attempts","LastReason","UpdatedAt","LeaseUntil" FROM dbo."AutomationWorkflowJobs" ORDER BY "UpdatedAt" DESC,"Id" DESC LIMIT 50`);
+ const workers=ready?(await query(`SELECT *, "LastSeenAt">clock_timestamp()-interval '2 minutes' AS "Recent" FROM dbo."AutomationWorkerHeartbeats" ORDER BY "LastSeenAt" DESC LIMIT 20`)).rows:[];
+ const safety=ready?(await query(`SELECT s."Id"::text,s."ReportId",s."Signal",s."CreatedAt",r."ReportNo" FROM dbo."SafetyEscalations" s JOIN dbo."Reports" r ON r."Id"=s."ReportId" ORDER BY s."CreatedAt" DESC LIMIT 20`)).rows:[];
+ res.json({counts:counts.rows,items:recent.rows,workers,safety});
+}catch(e){next(e);}});
+export default router;

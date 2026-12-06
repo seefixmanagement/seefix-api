@@ -89,37 +89,37 @@ async function getAutoRoutingSettings(client) {
   };
 }
 
-// V3 shadow observations are explicitly non-authoritative and never execute actions.
+// Automation shadow observations are explicitly non-authoritative and never execute actions.
 router.get("/automation/shadow", MAINTENANCE_ANY, async (_req, res, next) => {
   try {
     res.set("Cache-Control", "no-store");
-    const schema = await query(`SELECT to_regclass('dbo."V3ShadowDecisions"') IS NOT NULL AS ready`);
+    const schema = await query(`SELECT to_regclass('dbo."AutomationShadowDecisions"') IS NOT NULL AS ready`);
     if (!schema.rows[0]?.ready) return res.json({ available: false, mode: "SHADOW", items: [] });
     const recent = await query(`SELECT "Id"::text AS id, "EntityId" AS "entityId", "ReferenceNo" AS "referenceNo",
       "Phase" AS phase, "PolicyVersion" AS "policyVersion", "Action" AS action,
       "RuleIds" AS "ruleIds", "Reason" AS reason, "Priority" AS priority, "CreatedAt" AS "createdAt"
-      FROM "dbo"."V3ShadowDecisions" ORDER BY "CreatedAt" DESC, "Id" DESC LIMIT 25`);
+      FROM "dbo"."AutomationShadowDecisions" ORDER BY "CreatedAt" DESC, "Id" DESC LIMIT 25`);
     return res.json({ available: true, mode: "SHADOW", items: recent.rows });
   } catch (error) {
     next(error);
   }
 });
 
-// Current manual tasks that have a matching V3 workflow exception, across all pages.
+// Current manual tasks that have a matching Automation workflow exception, across all pages.
 router.get("/automation/action-exceptions", MAINTENANCE_ANY, async (req,res,next)=>{
   try {
     res.set("Cache-Control","no-store");
-    const ready=(await query(`SELECT to_regclass('dbo."V3WorkflowCandidates"') IS NOT NULL
-      AND to_regclass('dbo."V3WorkflowJobs"') IS NOT NULL AS ready`)).rows[0]?.ready===true;
+    const ready=(await query(`SELECT to_regclass('dbo."AutomationWorkflowCandidates"') IS NOT NULL
+      AND to_regclass('dbo."AutomationWorkflowJobs"') IS NOT NULL AS ready`)).rows[0]?.ready===true;
     if(!ready)return res.json({available:false,items:[]});
     const result=await query(`SELECT a."EntityType",a."EntityId",a."ActionType",j."Status",j."LastReason"
       FROM dbo."v_MaintenanceActionCenter" a
-      JOIN dbo."V3WorkflowCandidates" c ON c.entity=a."EntityId" AND c.task=CASE
+      JOIN dbo."AutomationWorkflowCandidates" c ON c.entity=a."EntityId" AND c.task=CASE
         WHEN a."EntityType"='REPORT' AND a."ActionType"='REVIEW_REPORT' THEN 'ROUTING'
         WHEN a."EntityType"='WORK_ORDER' AND a."ActionType"='ASSIGN_WORK_ORDER' THEN 'DISPATCH'
         WHEN a."EntityType"='WORK_ORDER' AND a."ActionType"='REVIEW_COMPLETION' THEN 'COMPLETION'
         ELSE NULL END
-      JOIN dbo."V3WorkflowJobs" j ON j."EntityId"=c.entity AND j."TaskType"=c.task AND j."RevisionKey"=c.revision
+      JOIN dbo."AutomationWorkflowJobs" j ON j."EntityId"=c.entity AND j."TaskType"=c.task AND j."RevisionKey"=c.revision
       WHERE (a."AssignedRole"=$1 OR $1 IN ('MAINTENANCE_SUPERVISOR','ADMIN'))
       AND j."Status" IN ('HUMAN_REVIEW_REQUIRED','WAITING_DEPENDENCY','FAILED','RETRY_SCHEDULED')
       ORDER BY a."PriorityScore" DESC NULLS LAST,a."ActionCreatedAt",a."EntityId",a."ActionType"`,[req.user.role]);
