@@ -68,3 +68,5 @@ jobs:
       - run: node tests/v3-shadow/operational-preview.mjs
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/workflow-queue.sql
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/workflow-discovery.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/operational-auth-fixture.sql
+      - run: node tests/v3-shadow/operational-api.mjs
