@@ -20,7 +20,7 @@ const base = {
   Reports: "Id ReportNo Status AgentStatus ScopeDecision CreatedAt AiNeedsReview AiRecommendedUrgency AiCategory AgentAttemptCount RiskImmediateDanger RiskElectricalExposure RiskFireOrSmokeIndicator RiskStructuralInstabilityIndicator RiskActiveFlooding RiskBlockedAccessOrExit RiskPublicAccessExposure",
   MaintenanceRequests: "Id ReportId Status",
   WorkOrders: "Id WorkOrderNo ReportId CreatedAt Status ExecutionType RouteType ProcurementOutcomeId ResponsibleLeadUserId ResponsibleLeadName CompletionAgentStatus CompletionVisualResult CompletionAgentAttemptCount MaintenanceReviewId MaintenanceRequestId UpdatedAt PlannedStartAt PlannedLaborHours PlannedCrewSize",
-  Users: "Id Role IsActive FullName Email PasswordHash EmailVerificationRequired",
+  Users: "Id Role IsActive FullName Email PasswordHash EmailVerificationRequired DepartmentOrTrade",
   Skills: "Id IsActive",
   MaintenanceReviews: "Id Status Decision FinalUrgency",
   MaintenanceRequestSkills: "MaintenanceRequestId SkillId MinimumProficiencyLevel IsRequired IsLeadSkill",
@@ -38,7 +38,7 @@ const added = {
   V3WorkerQualifications: "UserId SkillId Proficiency EvidenceReference VerifiedBy VerifiedAt ExpiresAt RevokedAt",
   V3WorkerLeave: "Id UserId LeaveFrom LeaveUntil EvidenceReference RecordedBy RecordedAt RevokedAt",
   V3WorkerAvailability: "Id UserId AvailableFrom AvailableUntil RecordedBy RecordedAt RevokedAt",
-  V3DispatchReadiness: "WorkOrderId WorkOrderUpdatedAt MaterialsReady EquipmentReady AccessReady AuthorizationReady EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
+  V3DispatchReadiness: "RequiredDepartment WorkOrderId WorkOrderUpdatedAt MaterialsReady EquipmentReady AccessReady AuthorizationReady EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
   V3ExternalCoordination: "WorkOrderId ProcurementOutcomeId WorkOrderUpdatedAt CoordinatorUserId DeliveryChannel EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
 };
 
