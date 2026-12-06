@@ -1,0 +1,49 @@
+import { createHash,timingSafeEqual } from "node:crypto";
+import { Router } from "express";
+import { query,withTransaction } from "../database.js";
+import { ApiError } from "../errors.js";
+import { requireAuth,requireRoles } from "../middleware/auth.js";
+import { executeWorkflowJob } from "../services/v3-workflow-execution.js";
+const router=Router();
+const digest=v=>createHash("sha256").update(v).digest();
+export function executionEnabled(env=process.env){return env.V3_EXECUTION_ENABLED==="on"&&typeof env.V3_EXECUTION_KEY==="string"&&env.V3_EXECUTION_KEY.length>=32;}
+export function authorizedMachine(key,env=process.env){return executionEnabled(env)&&typeof key==="string"&&timingSafeEqual(digest(key),digest(env.V3_EXECUTION_KEY));}
+router.post("/execute",async(req,res,next)=>{try{
+ if(!authorizedMachine(req.get("x-seefix-v3-key")))throw new ApiError(403,"Workflow execution unavailable.","V3_EXECUTION_FORBIDDEN");
+ const {jobId,owner,attempt}=req.body??{};
+ if(typeof jobId!=="string"||!/^[1-9]\d{0,18}$/.test(jobId)||BigInt(jobId)>9223372036854775807n||typeof owner!=="string"||!/^v3-worker-[0-9a-f-]{36}$/.test(owner)||!Number.isInteger(attempt)||attempt<1||attempt>10)throw new ApiError(400,"Invalid job lease.","VALIDATION_ERROR");
+ res.json(await executeWorkflowJob({jobId,owner,attempt}));
+}catch(e){next(e);}});
+router.use(requireAuth,requireRoles("ADMIN","MAINTENANCE_SUPERVISOR"));
+router.get("/control",async(_req,res,next)=>{try{
+ res.set("Cache-Control","no-store");
+ const r=await query('SELECT * FROM dbo."V3AutomationControl" WHERE "Id"=1');
+ res.json({control:r.rows[0],machineExecutionAvailable:executionEnabled()});
+}catch(e){next(e);}});
+router.put("/control",async(req,res,next)=>{try{
+ const b=req.body??{},mode=b.mode;
+ if(!["MANUAL","SHADOW","ASSISTED","AUTONOMOUS"].includes(mode)||typeof b.internalDispatchEnabled!=="boolean")throw new ApiError(400,"Explicit mode and dispatch setting required.","VALIDATION_ERROR");
+ const enabled=b.internalDispatchEnabled;
+ let reference=null,expiry=null;
+ if(enabled){
+  reference=typeof b.approvalReference==="string"?b.approvalReference.trim():"";
+  expiry=new Date(b.expiresAt);
+  if(mode!=="AUTONOMOUS"||!executionEnabled()||!reference||reference.length>500||typeof b.expiresAt!=="string"||!Number.isFinite(expiry.getTime())||expiry.getTime()<=Date.now()||expiry.getTime()>Date.now()+366*86400000)throw new ApiError(400,"Active approved internal dispatch policy, expiry and machine configuration required.","V3_APPROVAL_REQUIRED");
+ }
+ const control=await withTransaction(req.user.id,async c=>{
+  await c.query("SELECT pg_advisory_xact_lock(83731006)");
+  const previous=(await c.query('SELECT * FROM dbo."V3AutomationControl" WHERE "Id"=1 FOR UPDATE')).rows[0];
+  const current=(await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"=$1,"InternalDispatchEnabled"=$2,"ApprovalReference"=$3,
+   "ApprovedBy"=$4,"ExpiresAt"=$5,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1 RETURNING *`,[mode,enabled,reference,enabled?req.user.id:null,expiry])).rows[0];
+  await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","OldData","NewData") VALUES ($1,'USER','V3_AUTOMATION_CONTROL','AUTOMATION',$2::jsonb,$3::jsonb)`,[req.user.id,JSON.stringify(previous),JSON.stringify(current)]);
+  return current;
+ });res.json({control,machineExecutionAvailable:executionEnabled()});
+}catch(e){next(e);}});
+router.get("/jobs",async(_req,res,next)=>{try{
+ res.set("Cache-Control","no-store");
+ const counts=await query('SELECT "Status",count(*)::int AS count FROM dbo."V3WorkflowJobs" GROUP BY "Status" ORDER BY "Status"');
+ const recent=await query(`SELECT "Id"::text,"TaskType","EntityId","Priority","Status","Attempts","LastReason","UpdatedAt","LeaseUntil"
+  FROM dbo."V3WorkflowJobs" ORDER BY "UpdatedAt" DESC,"Id" DESC LIMIT 50`);
+ res.json({counts:counts.rows,items:recent.rows});
+}catch(e){next(e);}});
+export default router;
