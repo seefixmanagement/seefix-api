@@ -128,7 +128,7 @@ export async function assignWorkOrder(client,{id,body={},actorId,allowReassign=t
   // An assigned automated crew cannot be silently replaced by the old form.
   if (row.Status === "ASSIGNED" && allowReassign) {
     const externalReady=(await client.query(`SELECT to_regclass('dbo."V3ExternalDispatches"') IS NOT NULL AS ready`)).rows[0]?.ready;
-    if(externalReady&&(await client.query(`SELECT 1 FROM dbo."V3ExternalDispatches" WHERE "WorkOrderId"=$1 AND "AssignedAt"=$2`,[row.Id,row.AssignedAt])).rowCount)throw new ApiError(409,"Automated external assignment requires Procurement outcome correction before reassignment.","V3_EXTERNAL_OVERRIDE_REQUIRED");
+    if(externalReady&&(await client.query(`SELECT 1 FROM dbo."V3ExternalDispatches" d JOIN dbo."WorkOrders" w ON w."Id"=d."WorkOrderId" AND w."AssignedAt"=d."AssignedAt" WHERE w."Id"=$1`,[row.Id])).rowCount)throw new ApiError(409,"Automated external assignment requires Procurement outcome correction before reassignment.","V3_EXTERNAL_OVERRIDE_REQUIRED");
     const available = (await client.query(`SELECT to_regclass('dbo."V3DispatchReservations"') IS NOT NULL AS ready`)).rows[0]?.ready;
     if (available) {
       const reservations = (await client.query(`SELECT * FROM dbo."V3DispatchReservations" WHERE "WorkOrderId"=$1 AND "ReleasedAt" IS NULL ORDER BY "UserId" FOR UPDATE`,[row.Id])).rows;
