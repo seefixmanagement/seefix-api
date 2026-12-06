@@ -24,6 +24,7 @@ const migrations = [
   "2026-12-06-automation-observability.sql",
   "2026-12-06-automation-knowledge.sql",
   "2026-12-07-automation-workflow-aging.sql",
+  "2026-12-07-automation-reusable-scope.sql",
 ];
 const base = {
   ReportImages:"Id ReportId CloudinaryAssetId PublicId Version CreatedAt",
@@ -56,7 +57,7 @@ const added = {
   CompletionPolicies:"Id CapabilityPolicyId VerificationMode MinimumImages AllowRoutineRework EvidenceReference ApprovedBy ApprovedAt RevokedAt RevokedBy",
   CompletionSignoffs:"WorkOrderId SourceRevision PolicyId InspectorUserId Outcome EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
   PolicyApprovals: "Id Version RulesSnapshot ApprovalReference ApprovedBy ApprovedAt ExpiresAt Active ActivatedAt RevokedAt RevokedBy",
-  CapabilityPolicies: "ExactScopeOfWork Id PolicyApprovalId CategoryId DefectCode RequiredService RequiredCapability Route ScopeReference ScopeConditions SkillsSnapshot ApprovedBy ApprovedAt RevokedAt RevokedBy",
+  CapabilityPolicies: "ScopeVariants ExactScopeOfWork Id PolicyApprovalId CategoryId DefectCode RequiredService RequiredCapability Route ScopeReference ScopeConditions SkillsSnapshot ApprovedBy ApprovedAt RevokedAt RevokedBy",
   ImageAuthenticityChecks: "Id UserId Purpose AssetId PublicId AssetVersion Sha256 ProviderVersion Status Score EntityId CheckedAt BoundAt",
   ExternalDispatches: "InternalLeadUserId ResetAt ResetBy ResetReason Id WorkOrderId ProcurementOutcomeId JobId CoordinatorUserId AssignedAt DeliveryChannel Status DeliveryReference DeliveredBy DeliveredAt AcknowledgmentReference AcknowledgedBy AcknowledgedAt",
   AutomationControl: "HybridDispatchEnabled RoutingEnabled CompletionEnabled ExternalDispatchEnabled Id Mode InternalDispatchEnabled ApprovalReference ApprovedBy ExpiresAt Revision UpdatedAt",

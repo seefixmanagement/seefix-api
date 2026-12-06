@@ -1,5 +1,6 @@
 import { ApiError } from "../errors.js";
 import { buildRoutingPlan,planningReason } from "./automation-routing-planning.js";
+import {scopeApproved} from "./automation-reusable-scope.js";
 import { evaluatePolicy,POLICY } from "./automation-policy.js";
 import { activePolicy,retrieveCapability } from "./automation-policy-governance.js";
 import { reviewReportInTransaction,completeWorkOrderInTransaction,reworkWorkOrderInTransaction } from "./maintenance-decisions.js";
@@ -77,9 +78,9 @@ export async function routingDecision(c,id,{lock=false,detectorVersion=process.e
  // Never infer institutional capability from free-text model output or a missing policy.
  const independentDisposition=["DUPLICATE_VERIFIED","NO_ACTION_VERIFIED"].includes(e?.Kind);
  const canPlan=!!matrix&&facts.facilityIssue&&facts.requestReady&&!!r.LocationId&&r.AiAnalysisCertainty==="High"&&!independentDisposition;
- const match=canPlan?await retrieveCapability(c,{category:r.AiCategory,requiredService:m.RequiredService,requiredCapability:m.RequiredCapability}):null;
+ const match=canPlan?await retrieveCapability(c,{category:r.AiCategory,requiredService:m.RequiredService,requiredCapability:m.RequiredCapability,scopeOfWork:m.ScopeOfWork}):null;
  const cap=match?.capability;
- const scopeVerified=!!cap&&m.EffectiveCategory===r.AiCategory&&!!text(m.ScopeOfWork,10000)&&(cap.ExactScopeOfWork===m.ScopeOfWork||e?.Kind==="SCOPE_CONFIRMED");
+ const scopeVerified=!!cap&&m.EffectiveCategory===r.AiCategory&&!!text(m.ScopeOfWork,10000)&&(scopeApproved(cap,{requiredService:m.RequiredService,requiredCapability:m.RequiredCapability,scopeOfWork:m.ScopeOfWork})||e?.Kind==="SCOPE_CONFIRMED"&&cap.RequiredService===m.RequiredService&&cap.RequiredCapability===m.RequiredCapability);
  const potentialDuplicate=canPlan?await knownDuplicate(c,r):false;
  const planning=buildRoutingPlan({...facts,knownLocation:!!r.LocationId,certaintyHigh:r.AiAnalysisCertainty==="High",matrixActive:!!matrix,matchedRoute:cap?.Route,scopeVerified,independentDisposition,potentialDuplicate});
  const fallback=reason=>({...review(reason),sourceRevision:r.SourceRevision,facts,evidence:e,planning});
@@ -127,8 +128,8 @@ export async function revokeCompletionPolicy(c,actor,id){
 async function completionPolicy(c,w){
  const m=(await c.query('SELECT * FROM dbo."MaintenanceRequests" WHERE "Id"=$1',[w.MaintenanceRequestId])).rows[0];
  if(!m)return null;
- const cap=await retrieveCapability(c,{category:m.EffectiveCategory,requiredService:m.RequiredService,requiredCapability:m.RequiredCapability});
- if(!cap||!cap.capability.ExactScopeOfWork||cap.capability.ExactScopeOfWork!==m.ScopeOfWork)return null;
+ const cap=await retrieveCapability(c,{category:m.EffectiveCategory,requiredService:m.RequiredService,requiredCapability:m.RequiredCapability,scopeOfWork:m.ScopeOfWork});
+ if(!cap||!scopeApproved(cap.capability,{requiredService:m.RequiredService,requiredCapability:m.RequiredCapability,scopeOfWork:m.ScopeOfWork}))return null;
  return (await c.query(`SELECT p.* FROM dbo."CompletionPolicies" p JOIN dbo."Users" u ON u."Id"=p."ApprovedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE p."CapabilityPolicyId"=$1 AND p."RevokedAt" IS NULL`,[cap.capability.Id])).rows[0]??null;
 }
 async function qualifiedInspector(c,w,id){

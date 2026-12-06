@@ -43,11 +43,12 @@ async function verify(r,kind,target=null){
 const execute=async(type,id)=>executeWorkflowJob(await claim(type,id));
 try{
  const matrix=await activePolicy({query});assert.ok(matrix);
- const cap=await tx(c=>createCapability(c,sup,{categoryId:category,defectCode:"fixture_routine",requiredService:"Fixture INTERNAL",requiredCapability:"Fixture maintenance",route:"INTERNAL",scopeReference:"Fixture internal SOP",scopeConditions:"Exact routine fixture scope",exactScopeOfWork:"Fixture exact scope"}));
+ const cap=await tx(c=>createCapability(c,sup,{categoryId:category,defectCode:"fixture_routine",requiredService:"Fixture INTERNAL",requiredCapability:"Fixture maintenance",route:"INTERNAL",scopeReference:"Fixture internal SOP",scopeConditions:"Exact routine fixture scope",exactScopeOfWork:"Fixture exact scope",confirmReviewedVariants:true,scopeVariants:[{requiredService:"Fixture alternate service",requiredCapability:"Fixture maintenance",scopeOfWork:"Fixture alternate scope"}]}));
  await tx(c=>createCapability(c,sup,{categoryId:category,defectCode:"fixture_procurement",requiredService:"Fixture PROCUREMENT",requiredCapability:"Fixture maintenance",route:"PROCUREMENT",scopeReference:"Fixture procurement SOP",scopeConditions:"Exact routine fixture scope",exactScopeOfWork:"Fixture exact scope"}));
  await query(`UPDATE dbo."AutomationControl" SET "Mode"='AUTONOMOUS',"InternalDispatchEnabled"=false,"ExternalDispatchEnabled"=false,"RoutingEnabled"=true,"CompletionEnabled"=true,"ApprovedBy"=$1,"ApprovalReference"=$2,"ExpiresAt"=$3,"Revision"="Revision"+1 WHERE "Id"=1`,[sup,matrix.ApprovalReference,expiry()]);
  const internal=await report({route:"INTERNAL"}),proc=await report({route:"PROCUREMENT"}),no=await report(),dup=await report(),target=await report({location:dup.location,status:"IN_PROGRESS"});
  const danger=await report({route:"INTERNAL",risk:true}),missing=await report({route:"INTERNAL",screened:false});
+ await query('UPDATE dbo."MaintenanceRequests" SET "RequiredService"=$2,"ScopeOfWork"=$3 WHERE "Id"=$1',[internal.requestId,"Fixture alternate service","Fixture alternate scope"]);
  await verify(no,"NO_ACTION_VERIFIED");await verify(dup,"DUPLICATE_VERIFIED",target.id);
  for(const [r,expected] of [[internal,"INTERNAL"],[proc,"PROCUREMENT"],[no,"NO_ACTION"],[dup,"DUPLICATE"]]){
   const preview=await tx(c=>routingDecision(c,r.id));assert.equal(preview.action,expected,JSON.stringify(preview));

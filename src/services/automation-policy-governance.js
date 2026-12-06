@@ -1,5 +1,6 @@
 import { ApiError } from "../errors.js";
 import { POLICY } from "./automation-policy.js";
+import {validateVariants,selectCapability} from "./automation-reusable-scope.js";
 const fail=(message,code="VALIDATION_ERROR",status=400)=>{throw new ApiError(status,message,code);};
 const clean=(v,max,name)=>{if(typeof v!=="string"||!v.trim()||v.trim().length>max)fail(name+" is required and limited to "+max+" characters.");return v.trim();};
 const bigint=v=>{if(typeof v!=="string"||!/^[1-9]\d{0,18}$/.test(v)||BigInt(v)>9223372036854775807n)fail("Invalid record ID.");return v;};
@@ -57,12 +58,17 @@ export async function createCapability(c,actor,b){
  const route=b.route;if(!["INTERNAL","PROCUREMENT"].includes(route))fail("Approved route must be INTERNAL or PROCUREMENT.");
  const reference=clean(b.scopeReference,500,"Institutional scope reference"),conditions=clean(b.scopeConditions,2000,"Scope conditions");
  const exactScope=b.exactScopeOfWork==null?null:clean(b.exactScopeOfWork,10000,"Exact approved scope of work");
+ let variants;try{variants=validateVariants(b.scopeVariants);}catch(e){fail(e.message);}
+ if(variants.length&&b.confirmReviewedVariants!==true)fail("Explicit review of every exact scope variant is required.");
  const category=(await c.query('SELECT "Id" FROM dbo."DamageCategories" WHERE "Id"=$1 AND "IsActive" FOR SHARE',[categoryId])).rows[0];
  if(!category)fail("Active category required.");
  const skills=(await c.query(`SELECT cs."SkillId",cs."MinimumProficiencyLevel",cs."IsRequired",cs."IsLeadSkill" FROM dbo."CategorySkillRequirements" cs JOIN dbo."Skills" s ON s."Id"=cs."SkillId" AND s."IsActive" WHERE cs."CategoryId"=$1 ORDER BY cs."SkillId"`,[categoryId])).rows;
  if(route==="INTERNAL"&&(!skills.some(s=>s.IsLeadSkill===true)||skills.some(s=>(s.IsRequired||s.IsLeadSkill)&&(!Number.isInteger(Number(s.MinimumProficiencyLevel))||Number(s.MinimumProficiencyLevel)<1||Number(s.MinimumProficiencyLevel)>5))))fail("Internal scope requires current category lead and required skill proficiency definitions.");
- const row=(await c.query(`INSERT INTO dbo."CapabilityPolicies" ("PolicyApprovalId","CategoryId","DefectCode","RequiredService","RequiredCapability","Route","ScopeReference","ScopeConditions","SkillsSnapshot","ApprovedBy","ExactScopeOfWork")
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) ON CONFLICT DO NOTHING RETURNING *`,[approval.Id,categoryId,defect,service,capability,route,reference,conditions,JSON.stringify(skills),actor,exactScope])).rows[0];
+ const values=[approval.Id,categoryId,defect,service,capability,route,reference,conditions,JSON.stringify(skills),actor,exactScope];
+ const hasVariants=(await c.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='dbo' AND table_name='CapabilityPolicies' AND column_name='ScopeVariants') AS ready")).rows[0]?.ready===true;
+ if(variants.length&&!hasVariants)fail("Reusable scope migration required.","AUTOMATION_SCHEMA_NOT_READY",503);
+ const row=(await c.query(`INSERT INTO dbo."CapabilityPolicies" ("PolicyApprovalId","CategoryId","DefectCode","RequiredService","RequiredCapability","Route","ScopeReference","ScopeConditions","SkillsSnapshot","ApprovedBy","ExactScopeOfWork"${hasVariants?', "ScopeVariants"':''})
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11${hasVariants?',$12::jsonb':''}) ON CONFLICT DO NOTHING RETURNING *`,hasVariants?[...values,JSON.stringify(variants)]:values)).rows[0];
  if(!row)fail("Matching active capability policy already exists. Revoke it before replacing.","AUTOMATION_CAPABILITY_CONFLICT",409);
  await audit(c,actor,"AUTOMATION_CAPABILITY_APPROVED",{id:String(row.Id),approvalId:String(approval.Id),categoryId,route});
  await c.query('UPDATE dbo."AutomationControl" SET "Revision"="Revision"+1 WHERE "Id"=1');
@@ -77,12 +83,13 @@ export async function revokeCapability(c,actor,id){
  return row;
 }
 // Exact scoped retrieval. Free-form model text alone never authorizes new scope.
-export async function retrieveCapability(c,{category,requiredService,requiredCapability}){
+export async function retrieveCapability(c,{category,requiredService,requiredCapability,scopeOfWork}){
  const approval=await activePolicy(c);if(!approval)return null;
  const rows=(await c.query(`SELECT cp.* FROM dbo."CapabilityPolicies" cp JOIN dbo."DamageCategories" cat ON cat."Id"=cp."CategoryId" AND cat."IsActive"
  JOIN dbo."Users" u ON u."Id"=cp."ApprovedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
- WHERE cp."PolicyApprovalId"=$1 AND cp."RevokedAt" IS NULL AND cat."Name"=$2 AND cp."RequiredService"=$3 AND cp."RequiredCapability"=$4
+ WHERE cp."PolicyApprovalId"=$1 AND cp."RevokedAt" IS NULL AND cat."Name"=$2 AND ((cp."RequiredService"=$3 AND cp."RequiredCapability"=$4) OR COALESCE(to_jsonb(cp)->'ScopeVariants','[]'::jsonb) @> jsonb_build_array(jsonb_build_object('requiredService',$3::text,'requiredCapability',$4::text,'scopeOfWork',$5::text)))
  AND cp."SkillsSnapshot"=COALESCE((SELECT jsonb_agg(jsonb_build_object('SkillId',cs."SkillId",'MinimumProficiencyLevel',cs."MinimumProficiencyLevel",'IsRequired',cs."IsRequired",'IsLeadSkill',cs."IsLeadSkill") ORDER BY cs."SkillId")
- FROM dbo."CategorySkillRequirements" cs JOIN dbo."Skills" s ON s."Id"=cs."SkillId" AND s."IsActive" WHERE cs."CategoryId"=cp."CategoryId"),'[]'::jsonb)`,[approval.Id,category,requiredService,requiredCapability])).rows;
- return rows.length===1?{approval,capability:rows[0]}:null;
+ FROM dbo."CategorySkillRequirements" cs JOIN dbo."Skills" s ON s."Id"=cs."SkillId" AND s."IsActive" WHERE cs."CategoryId"=cp."CategoryId"),'[]'::jsonb)`,[approval.Id,category,requiredService,requiredCapability,scopeOfWork??null])).rows;
+ const selected=selectCapability(rows,{requiredService,requiredCapability,scopeOfWork});
+ return selected?{approval,capability:selected}:null;
 }
