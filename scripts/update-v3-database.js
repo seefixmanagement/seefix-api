@@ -1,0 +1,112 @@
+// Apply only the currently released V3 database migrations, together in one transaction.
+// No backup, no reset, no production data seeding, no autonomous execution activation.
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createInterface } from "node:readline/promises";
+import dotenv from "dotenv";
+import pg from "pg";
+import { POLICY } from "../src/services/v3-policy.js";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const migrations = [
+  "2026-12-06-v3-shadow-policy.sql",
+  "2026-12-06-v3-operational-facts.sql",
+];
+const base = {
+  Reports: "Id ReportNo Status AgentStatus ScopeDecision CreatedAt AiNeedsReview AiRecommendedUrgency AiCategory AgentAttemptCount RiskImmediateDanger RiskElectricalExposure RiskFireOrSmokeIndicator RiskStructuralInstabilityIndicator RiskActiveFlooding RiskBlockedAccessOrExit",
+  MaintenanceRequests: "Id ReportId Status",
+  WorkOrders: "Id WorkOrderNo ReportId CreatedAt Status ExecutionType RouteType ProcurementOutcomeId ResponsibleLeadUserId ResponsibleLeadName CompletionAgentStatus CompletionVisualResult CompletionAgentAttemptCount MaintenanceReviewId MaintenanceRequestId UpdatedAt PlannedStartAt PlannedLaborHours PlannedCrewSize",
+  Users: "Id Role IsActive",
+  Skills: "Id IsActive",
+  MaintenanceReviews: "Id Status Decision FinalUrgency",
+  MaintenanceRequestSkills: "MaintenanceRequestId SkillId MinimumProficiencyLevel IsRequired IsLeadSkill",
+  ProcurementHandoffs: "Id MaintenanceReviewId Status",
+  ProcurementOutcomes: "Id MaintenanceRequestId ProcurementHandoffId ExecutionType AssignedPartyName ResponsibleLeadUserId ResponsibleLeadName ResponsibleLeadEmail",
+  WorkOrderPeople: "WorkOrderId UserId",
+  v_ReportPriorityLive: "Id LivePriorityScore",
+};
+const added = {
+  V3PolicyVersions: "Version Status Rules CreatedAt",
+  V3ShadowDecisions: "Id EntityId ReferenceNo Phase PolicyVersion Facts FactHash Action RuleIds Reason Priority CreatedAt",
+  V3WorkerQualifications: "UserId SkillId Proficiency EvidenceReference VerifiedBy VerifiedAt ExpiresAt RevokedAt",
+  V3WorkerAvailability: "Id UserId AvailableFrom AvailableUntil RecordedBy RecordedAt RevokedAt",
+  V3DispatchReadiness: "WorkOrderId WorkOrderUpdatedAt MaterialsReady EquipmentReady AccessReady AuthorizationReady EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
+  V3ExternalCoordination: "WorkOrderId ProcurementOutcomeId WorkOrderUpdatedAt CoordinatorUserId DeliveryChannel EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
+};
+
+async function requireColumns(c, expected) {
+  const r=await c.query("SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='dbo'");
+  const columns=new Set(r.rows.map(x=>x.table_name+"."+x.column_name));
+  const missing=Object.entries(expected).flatMap(([t,cs])=>cs.split(" ").filter(k=>!columns.has(t+"."+k)).map(k=>t+"."+k));
+  if(missing.length) throw Error("Schema check failed; missing: "+missing.join(", "));
+}
+export function migrationBody(sql) {
+  if(!/^(?:\s*--[^\n]*\n)*\s*BEGIN\s*;/i.test(sql)||!/\bCOMMIT\s*;\s*$/i.test(sql)) throw Error("Migration must have an explicit BEGIN/COMMIT wrapper.");
+  const body=sql.replace(/^((?:\s*--[^\n]*\n)*\s*)BEGIN\s*;/i,"$1").replace(/\bCOMMIT\s*;\s*$/i,"");
+  if(body===sql || /^(?:\s*--[^\n]*\n)*\s*BEGIN\s*;/i.test(body) || /\bCOMMIT\s*;\s*$/i.test(body)) throw Error("Unexpected migration transaction wrapper.");
+  return body;
+}
+export async function applyV3(c) {
+  const folder=path.join(root,"db","migrations");
+  const unrecognized=(await fs.readdir(folder)).filter(n=>/v3.*\.sql$/i.test(n)&&!migrations.includes(n));
+  if(unrecognized.length) throw Error("New V3 migration(s) not in this release manifest: "+unrecognized.join(", "));
+  const bodies=await Promise.all(migrations.map(async n=>migrationBody(await fs.readFile(path.join(folder,n),"utf8"))));
+  await c.query("BEGIN");
+  try {
+    await c.query("SET LOCAL lock_timeout = '5s'");
+    await c.query("SET LOCAL statement_timeout = '120s'");
+    const lock=await c.query("SELECT pg_try_advisory_xact_lock(83731004) AS acquired");
+    if(!lock.rows[0].acquired) throw Error("Another V3 updater is running.");
+    await requireColumns(c,base);
+    for(let i=0;i<migrations.length;i++){
+      console.log("Applying "+migrations[i]);
+      await c.query(bodies[i]);
+    }
+    await requireColumns(c,added);
+    const policy=await c.query(`SELECT "Status"='DRAFT_UNVALIDATED' AND "Rules"=$2::jsonb AS valid,
+      jsonb_array_length("Rules") AS count FROM dbo."V3PolicyVersions" WHERE "Version"=$1`,[POLICY.version,JSON.stringify(POLICY.rules)]);
+    if(policy.rows[0]?.valid!==true) throw Error("Seeded policy does not match the released draft.");
+    const fn=await c.query(`SELECT to_regprocedure('dbo."V3RunShadowOnce"()') IS NOT NULL AS ready`);
+    if(!fn.rows[0].ready) throw Error("Shadow function not installed.");
+    await c.query("COMMIT");
+    return {tables:Object.keys(added).length,rules:policy.rows[0].count,migrations:migrations.length};
+  } catch(e) { await c.query("ROLLBACK").catch(()=>{}); throw e; }
+}
+async function main(){
+  const args=process.argv.slice(2);
+  let envPath=path.join(root,".env"), expected=null;
+  for(let i=0;i<args.length;i++){
+    if(args[i]==="--env-file" && args[i+1]) envPath=path.resolve(args[++i]);
+    else if(args[i]==="--confirm-target" && args[i+1]) expected=args[++i];
+    else throw Error("Usage: node scripts/update-v3-database.js [--env-file PATH] [--confirm-target HOST/DATABASE]");
+  }
+  const env=dotenv.parse(await fs.readFile(envPath));
+  if(!env.DATABASE_URL) throw Error("DATABASE_URL is missing from the selected .env file.");
+  const url=new URL(env.DATABASE_URL);
+  if(!["postgres:","postgresql:"].includes(url.protocol)||!url.hostname||url.pathname.length<2) throw Error("Invalid PostgreSQL connection URL.");
+  const db=decodeURIComponent(url.pathname.slice(1));
+  const target=url.hostname+(url.port?":"+url.port:"")+"/"+db;
+  const local=["localhost","127.0.0.1","[::1]"].includes(url.hostname);
+  // Do not let URL sslmode override explicit remote certificate verification.
+  for(const key of ["sslmode","ssl","sslcert","sslkey","sslrootcert"])url.searchParams.delete(key);
+  const c=new pg.Client({connectionString:url.toString(),ssl:local?false:{rejectUnauthorized:true},connectionTimeoutMillis:10000,application_name:"seefix-v3-db-update"});
+  try{
+    await c.connect();
+    const actual=await c.query("SELECT current_database() AS db, current_setting('transaction_read_only') AS read_only");
+    if(actual.rows[0].db!==db || actual.rows[0].read_only!=="off") throw Error("Database identity or writeability check failed.");
+    console.log("Target: "+target);
+    console.log("This applies both released V3 migrations, without backup. Existing business workflow stays unchanged.");
+    if(expected===null){
+      const rl=createInterface({input:process.stdin,output:process.stdout});
+      try{expected=(await rl.question("Type the exact target shown above to apply: ")).trim();}finally{rl.close();}
+    }
+    if(expected!==target) throw Error("Target confirmation did not match; nothing applied.");
+    const result=await applyV3(c);
+    console.log("V3 DATABASE UPDATE SUCCESS: "+JSON.stringify(result));
+    console.log("Autonomous execution not enabled. Future migrations are not included.");
+  }finally{await c.end().catch(()=>{});}
+}
+if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+  main().catch(e=>{console.error("V3 DATABASE UPDATE FAILED: "+(e.code?"["+e.code+"] ":"")+(e.message||"Unknown error"));process.exitCode=1;});
+}
