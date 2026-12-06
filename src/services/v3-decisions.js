@@ -166,7 +166,8 @@ export async function completionDecision(c,id,{lock=false,detectorVersion=proces
  const authentic=allPassed(before)&&allPassed(after)&&!overlap;
  const visual=visualFacts(w.CompletionAssessmentJson,w.CompletionVisualResult);
  const contract=w.CompletionAssessmentJson?.evidence_contract;
- const consistentContract=contract?.version==="v3-visual-evidence-1"&&w.CompletionAssessmentJson?.work_order_id===id&&w.CompletionAssessmentJson?.visual_result===w.CompletionVisualResult&&contract.before_count===1&&before.total===1&&contract.after_count===after.total&&contract.distinct_after_count===after.total&&Date.parse(contract.completion_submitted_at)===new Date(w.CompletionSubmittedAt).getTime()&&w.CompletionAgentCompletedAt&&new Date(w.CompletionAgentCompletedAt)>=new Date(w.CompletionSubmittedAt);
+ const beforeCoverage=(contract?.version==="v3-visual-evidence-1"&&contract.before_count===1&&before.total===1)||(contract?.version==="v3-visual-evidence-2"&&before.total>=1&&before.total<=5&&contract.before_count===before.total&&contract.distinct_before_count===before.total);
+ const consistentContract=beforeCoverage&&w.CompletionAssessmentJson?.work_order_id===id&&w.CompletionAssessmentJson?.visual_result===w.CompletionVisualResult&&after.total>=1&&after.total<=5&&contract.after_count===after.total&&contract.distinct_after_count===after.total&&Date.parse(contract.completion_submitted_at)===new Date(w.CompletionSubmittedAt).getTime()&&w.CompletionAgentCompletedAt&&new Date(w.CompletionAgentCompletedAt)>=new Date(w.CompletionSubmittedAt);
  if(!consistentContract){visual.visualResult=null;visual.contradictions=true;}
  const facts={completionSubmitted:true,assessmentComplete:true,authenticityPassed:authentic,evidenceComplete:!!p&&after.total>=p.MinimumImages&&before.total>0,policyEligible:!!p,technicalSignoffSatisfied:false,...visual};
  const fallback=reason=>({...review(reason),sourceRevision:w.SourceRevision,facts,policy:p});
