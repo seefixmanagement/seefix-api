@@ -1,0 +1,56 @@
+// Deterministic recommendation only. No work-order mutation or reservation.
+const roles = new Set(["WORKER","MAINTENANCE_STAFF","MAINTENANCE_SUPERVISOR"]);
+const time = v => v == null ? NaN : new Date(v).getTime();
+const nonblank = v => typeof v === "string" && v.trim().length > 0;
+const level = v => v != null && v !== "" && Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 5;
+const review = reason => ({action:"HUMAN_REVIEW",reason,executionAllowed:false});
+const wait = reason => ({action:"WAIT_DEPENDENCY",reason,executionAllowed:false});
+export function recommendDispatch({order,requirements=[],workers=[],readiness,external,now=new Date()}) {
+  const at=time(now);
+  if (!Number.isFinite(at) || !order || order.Status!=="PENDING_ASSIGNMENT") return review("Work order not pending assignment.");
+  if (order.ReviewStatus!=="COMPLETED" || !["INTERNAL","PROCUREMENT"].includes(order.ReviewDecision) || order.ReviewDecision!==order.RouteType) return review("Maintenance routing not authorized.");
+  if (order.SafetyReviewRequired!==false) return review("Safety review is required or not established.");
+  const start=time(order.PlannedStartAt), hours=Number(order.PlannedLaborHours);
+  if (!Number.isFinite(start)||start<at||!Number.isFinite(hours)||hours<=0||hours>24) return review("A future start and bounded labor estimate are required.");
+  const crew=Number(order.PlannedCrewSize);
+  if (!Number.isInteger(crew)||crew<1||crew>8) return review("Explicit crew size (1–8) required.");
+  // Conservative full labor estimate per person; no assumed division of work.
+  const end=start+hours*3600000;
+  if (!readiness || time(readiness.WorkOrderUpdatedAt)!==time(order.UpdatedAt) || time(readiness.ExpiresAt)<end ||
+    !nonblank(readiness.EvidenceReference) || !["MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady"].every(k=>readiness[k]===true)) return wait("Verified work readiness is missing, stale or expires before scheduled work.");
+  if (order.ExecutionType!=="INTERNAL") {
+    if (!["AGENCY","CONTRACTOR","INDIVIDUAL","GROUP"].includes(order.ExecutionType)||order.RouteType!=="PROCUREMENT"||
+      !order.ProcurementOutcomeId||order.OutcomeHandoffStatus!=="COMPLETED"||order.OutcomeExecutionType!==order.ExecutionType||
+      !nonblank(order.OutcomeParty)||!nonblank(order.OutcomeLeadName)&&!order.OutcomeLeadUserId) return review("External execution lacks a complete authorized procurement outcome.");
+    if (!external || external.ProcurementOutcomeId!==order.ProcurementOutcomeId || time(external.WorkOrderUpdatedAt)!==time(order.UpdatedAt)||
+      time(external.ExpiresAt)<end || external.CoordinatorActive!==true || !roles.has(external.CoordinatorRole) ||
+      !["EMAIL","DOCUMENT","DIRECT_COORDINATION"].includes(external.DeliveryChannel)||!nonblank(external.EvidenceReference)) return wait("Verified external coordinator or delivery channel is missing.");
+    if (order.OutcomeLeadUserId && (order.OutcomeLeadActive!==true || !roles.has(order.OutcomeLeadRole))) return review("Procurement named a registered lead whose access is not verified.");
+    if (order.OutcomeLeadUserId && order.OutcomeLeadUserId!==external.CoordinatorUserId) return review("Separate registered external lead/coordinator access requires review.");
+    if (external.DeliveryChannel==="EMAIL" && !nonblank(order.OutcomeLeadEmail)) return wait("Verified email delivery requires an outcome email address.");
+    return {action:"RECOMMEND_EXTERNAL",party:order.OutcomeParty,leadUserId:order.OutcomeLeadUserId||null,leadName:order.OutcomeLeadName||null,coordinatorUserId:external.CoordinatorUserId,deliveryChannel:external.DeliveryChannel,reason:"Approved outcome and current readiness/coordination records match; delivery has not occurred.",executionAllowed:false};
+  }
+  if (order.RouteType==="PROCUREMENT" && (order.OutcomeHandoffStatus!=="COMPLETED" || order.OutcomeExecutionType!=="INTERNAL")) return review("Internal procurement outcome not verified.");
+  const required=requirements.filter(r=>r.IsRequired===true||r.IsLeadSkill===true);
+  if (!required.length||required.some(r=>!r.SkillId||r.SkillActive!==true||!level(r.MinimumProficiencyLevel))) return review("Required skill IDs and verified minimum proficiency levels are missing.");
+  const covers=(w,r)=>w.skills?.some(s=>s.SkillId===r.SkillId && level(s.Proficiency)&&Number(s.Proficiency)>=Number(r.MinimumProficiencyLevel)&&time(s.ExpiresAt)>=end&&s.RevokedAt==null);
+  const eligible=workers.filter(w=>w.IsActive===true&&roles.has(w.Role)&&w.Busy===false&&w.availability?.some(a=>a.RevokedAt==null&&time(a.AvailableFrom)<=start&&time(a.AvailableUntil)>=end)&&required.some(r=>covers(w,r))).sort((a,b)=>Number(a.ActiveCount)-Number(b.ActiveCount)||String(a.Id).localeCompare(String(b.Id)));
+  if (eligible.length<crew) return wait("Not enough qualified, available and unassigned workers.");
+  // Bounded search; no unbounded combinatorial optimization. Return review if search budget exhausted.
+  let attempts=0, exhausted=false;
+  const leadRequirements=required.filter(r=>r.IsLeadSkill===true);
+  if (!leadRequirements.length) return review("No explicit lead skill requirement.");
+  for (const lead of eligible.filter(w=>leadRequirements.every(r=>covers(w,r)))) {
+    const rest=eligible.filter(w=>w.Id!==lead.Id);
+    function search(selected,index) {
+      if (++attempts>10000) {exhausted=true;return null;}
+      if (selected.length===crew) return required.every(r=>selected.some(w=>covers(w,r)))?selected:null;
+      for(let i=index;i<=rest.length-(crew-selected.length);i++){const result=search([...selected,rest[i]],i+1);if(result||exhausted)return result;}
+      return null;
+    }
+    const selected=search([lead],0);
+    if (selected) return {action:"RECOMMEND_INTERNAL",leadUserId:lead.Id,crewUserIds:selected.map(w=>w.Id),plannedStartAt:new Date(start).toISOString(),plannedEndAt:new Date(end).toISOString(),reason:"Verified skills and availability cover the proposed crew; capacity is not reserved.",executionAllowed:false};
+    if(exhausted)return review("Crew matching search budget exceeded.");
+  }
+  return wait("No eligible crew covers all required and lead skills.");
+}
