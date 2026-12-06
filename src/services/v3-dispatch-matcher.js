@@ -26,7 +26,6 @@ export function recommendDispatch({order,requirements=[],workers=[],readiness,ex
       !(time(external.ExpiresAt)>=end) || external.CoordinatorActive!==true || !roles.has(external.CoordinatorRole) ||
       !["EMAIL","DOCUMENT","DIRECT_COORDINATION"].includes(external.DeliveryChannel)||!nonblank(external.EvidenceReference)) return wait("Verified external coordinator or delivery channel is missing.");
     if (order.OutcomeLeadUserId && (order.OutcomeLeadActive!==true || !roles.has(order.OutcomeLeadRole))) return review("Procurement named a registered lead whose access is not verified.");
-    if (order.OutcomeLeadUserId && order.OutcomeLeadUserId!==external.CoordinatorUserId) return review("Separate registered external lead/coordinator access requires review.");
     if (external.DeliveryChannel==="EMAIL" && !nonblank(order.OutcomeLeadEmail)) return wait("Verified email delivery requires an outcome email address.");
     return {action:"RECOMMEND_EXTERNAL",party:order.OutcomeParty,leadUserId:order.OutcomeLeadUserId||null,leadName:order.OutcomeLeadName||null,coordinatorUserId:external.CoordinatorUserId,deliveryChannel:external.DeliveryChannel,reason:"Approved outcome and current readiness/coordination records match; delivery has not occurred.",executionAllowed:false};
   }
