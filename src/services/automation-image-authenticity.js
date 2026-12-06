@@ -70,17 +70,18 @@ export async function screenUploads(user,purpose,resources,{env=process.env,fetc
    if(result.status==="SUSPECTED_SYNTHETIC")throw new ApiError(422,"Image may be synthetic. Replace it with original photographic evidence.","IMAGE_SUSPECTED_SYNTHETIC");
    throw new ApiError(422,"Image screening inconclusive. Replace the image or seek review.","IMAGE_SCREENING_INCONCLUSIVE");
   }
-  checks.push({id:row.Id,assetId:r.asset_id,publicId:r.public_id,version:Number(r.version)});
+  checks.push({id:row.Id,assetId:r.asset_id,publicId:r.public_id,version:Number(r.version),sha256:result.sha256,providerVersion:result.version});
  }
  return checks;
 }
 export async function bindImageChecks(c,user,purpose,entityId,resources,checks,{env=process.env}={}){
- if(!authenticityEnforced(env))return;
+ const settings=detectorSettings(env);
+ if(!settings)return;
  if(!resources.length||checks.length!==resources.length)throw new ApiError(409,"Every image requires a server screening record.","IMAGE_SCREENING_REQUIRED");
  for(let i=0;i<resources.length;i++){
   const r=resources[i],k=checks[i];
-  if(k.assetId!==r.asset_id||k.publicId!==r.public_id||k.version!==Number(r.version))throw new ApiError(409,"Screening asset changed.","IMAGE_SCREENING_REQUIRED");
-  const result=await c.query(`UPDATE dbo."ImageAuthenticityChecks" SET "EntityId"=$1,"BoundAt"=clock_timestamp() WHERE "Id"=$2 AND "UserId"=$3 AND "Purpose"=$4 AND "AssetId"=$5 AND "PublicId"=$6 AND "AssetVersion"=$7 AND "Status"='PASS' AND "EntityId" IS NULL`,[entityId,k.id,user.id,purpose,k.assetId,k.publicId,k.version]);
+  if(!k||k.assetId!==r.asset_id||k.publicId!==r.public_id||k.version!==Number(r.version)||k.providerVersion!==settings.version||typeof k.sha256!=="string"||!/^[0-9a-f]{64}$/.test(k.sha256))throw new ApiError(409,"Screening asset changed.","IMAGE_SCREENING_REQUIRED");
+  const result=await c.query(`UPDATE dbo."ImageAuthenticityChecks" SET "EntityId"=$1,"BoundAt"=clock_timestamp() WHERE "Id"=$2 AND "UserId"=$3 AND "Purpose"=$4 AND "AssetId"=$5 AND "PublicId"=$6 AND "AssetVersion"=$7 AND "Status"='PASS' AND "EntityId" IS NULL AND "Sha256"=$8 AND "ProviderVersion"=$9`,[entityId,k.id,user.id,purpose,k.assetId,k.publicId,k.version,k.sha256,settings.version]);
   if(result.rowCount!==1)throw new ApiError(409,"Screening record missing or already used.","IMAGE_SCREENING_REQUIRED");
  }
 }

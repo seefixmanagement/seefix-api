@@ -19,6 +19,8 @@ try{
  await assert.rejects(bind(other,"completion-image",checks),e=>e.code==="IMAGE_SCREENING_REQUIRED");
  await assert.rejects(bind(user,"report-image",checks),e=>e.code==="IMAGE_SCREENING_REQUIRED");
  await assert.rejects(bind(user,"completion-image",checks,[{...resource,version:124}]),e=>e.code==="IMAGE_SCREENING_REQUIRED");
+ await assert.rejects(bind(user,"completion-image",[{...checks[0],sha256:"0".repeat(64)}]),e=>e.code==="IMAGE_SCREENING_REQUIRED");
+ await assert.rejects(withTransaction(user.id,c=>bindImageChecks(c,user,"completion-image",entity,[resource],checks,{env:{...env,IMAGE_DETECTOR_VERSION:"fixture-new"}})),e=>e.code==="IMAGE_SCREENING_REQUIRED");
  await bind(user,"completion-image",checks);
  assert.equal((await query('SELECT "EntityId" FROM dbo."ImageAuthenticityChecks" WHERE "Id"=$1',[checks[0].id])).rows[0].EntityId,entity);
  await assert.rejects(bind(user,"completion-image",checks),e=>e.code==="IMAGE_SCREENING_REQUIRED");
