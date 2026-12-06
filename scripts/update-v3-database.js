@@ -69,11 +69,27 @@ const added = {
   V3ExternalCoordination: "WorkOrderId ProcurementOutcomeId WorkOrderUpdatedAt CoordinatorUserId DeliveryChannel EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
 };
 
-async function requireColumns(c, expected) {
+async function missingColumns(c, expected) {
   const r=await c.query("SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='dbo'");
   const columns=new Set(r.rows.map(x=>x.table_name+"."+x.column_name));
   const missing=Object.entries(expected).flatMap(([t,cs])=>cs.split(" ").filter(k=>!columns.has(t+"."+k)).map(k=>t+"."+k));
+  return missing;
+}
+async function requireColumns(c,expected){
+  const missing=await missingColumns(c,expected);
   if(missing.length) throw Error("Schema check failed; missing: "+missing.join(", "));
+}
+export async function inspectV3(c){
+  await c.query("BEGIN READ ONLY");
+  try{
+    await c.query("SET LOCAL statement_timeout='15s'");
+    const missingBase=await missingColumns(c,base);
+    const missingV3=await missingColumns(c,added);
+    const requiredFunctions=[`dbo."V3RunShadowOnce"()`,`dbo."V3ClaimWorkflowJob"(text,integer)`,`dbo."V3FinishWorkflowJob"(bigint,text,integer,text,text)`,`dbo."V3DiscoverWorkflowJobs"()`,`dbo."V3EvaluateWorkflowJob"(bigint,text,integer)`,`dbo."V3CompletionRevision"(uuid)`,`dbo."V3PublicKnowledgeReferences"(text)`,`dbo."V3VerifiedHistoricalReferenceCount"(text)`];
+    const f=await c.query("SELECT name FROM unnest($1::text[]) AS n(name) WHERE to_regprocedure(name) IS NULL",[requiredFunctions]);
+    const result={baseCompatible:missingBase.length===0,missingBase,missingV3,missingFunctions:f.rows.map(x=>x.name),manifestMigrations:migrations.length};
+    await c.query("ROLLBACK");return result;
+  }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}
 }
 export function migrationBody(sql) {
   if(!/^(?:\s*--[^\n]*\n)*\s*BEGIN\s*;/i.test(sql)||!/\bCOMMIT\s*;\s*$/i.test(sql)) throw Error("Migration must have an explicit BEGIN/COMMIT wrapper.");
@@ -116,11 +132,12 @@ export async function applyV3(c) {
 }
 async function main(){
   const args=process.argv.slice(2);
-  let envPath=path.join(root,".env"), expected=null;
+  let envPath=path.join(root,".env"), expected=null, checkOnly=false;
   for(let i=0;i<args.length;i++){
     if(args[i]==="--env-file" && args[i+1]) envPath=path.resolve(args[++i]);
     else if(args[i]==="--confirm-target" && args[i+1]) expected=args[++i];
-    else throw Error("Usage: node scripts/update-v3-database.js [--env-file PATH] [--confirm-target HOST/DATABASE]");
+    else if(args[i]==="--check-only") checkOnly=true;
+    else throw Error("Usage: node scripts/update-v3-database.js [--env-file PATH] [--confirm-target HOST/DATABASE] [--check-only]");
   }
   const env=dotenv.parse(await fs.readFile(envPath));
   if(!env.DATABASE_URL) throw Error("DATABASE_URL is missing from the selected .env file.");
@@ -135,8 +152,15 @@ async function main(){
   try{
     await c.connect();
     const actual=await c.query("SELECT current_database() AS db, current_setting('transaction_read_only') AS read_only");
-    if(actual.rows[0].db!==db || actual.rows[0].read_only!=="off") throw Error("Database identity or writeability check failed.");
+    if(actual.rows[0].db!==db || (!checkOnly&&actual.rows[0].read_only!=="off")) throw Error("Database identity or writeability check failed.");
     console.log("Target: "+target);
+    if(checkOnly){
+      if(expected!==null&&expected!==target)throw Error("Target confirmation did not match.");
+      const result=await inspectV3(c);
+      console.log("V3 READ-ONLY PREFLIGHT: "+JSON.stringify(result));
+      if(!result.baseCompatible)process.exitCode=1;
+      return;
+    }
     console.log("This applies all released V3 migrations, without backup. Existing business workflow stays unchanged.");
     if(expected===null){
       const rl=createInterface({input:process.stdin,output:process.stdout});
