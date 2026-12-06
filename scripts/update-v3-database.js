@@ -36,6 +36,7 @@ const added = {
   V3PolicyVersions: "Version Status Rules CreatedAt",
   V3ShadowDecisions: "Id EntityId ReferenceNo Phase PolicyVersion Facts FactHash Action RuleIds Reason Priority CreatedAt",
   V3WorkerQualifications: "UserId SkillId Proficiency EvidenceReference VerifiedBy VerifiedAt ExpiresAt RevokedAt",
+  V3WorkerLeave: "Id UserId LeaveFrom LeaveUntil EvidenceReference RecordedBy RecordedAt RevokedAt",
   V3WorkerAvailability: "Id UserId AvailableFrom AvailableUntil RecordedBy RecordedAt RevokedAt",
   V3DispatchReadiness: "WorkOrderId WorkOrderUpdatedAt MaterialsReady EquipmentReady AccessReady AuthorizationReady EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
   V3ExternalCoordination: "WorkOrderId ProcurementOutcomeId WorkOrderUpdatedAt CoordinatorUserId DeliveryChannel EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
