@@ -64,11 +64,11 @@ export async function retrieveKnowledge(c,term,limit=6){
  if(!await knowledgeReady(c))return {available:false,advisoryOnly:true,documents:[],history:[]};
  term=clean(term,300);if(!Number.isInteger(limit)||limit<1||limit>10)fail("Limit must be 1–10.");
  const docs=(await c.query(`WITH q AS (SELECT plainto_tsquery('english',$1) AS term)
- SELECT d."Id"::text AS id,d."Title" AS title,d."Publisher" AS publisher,d."Version" AS version,d."SourceUrl" AS sourceUrl,d."RightsReference" AS rightsReference,k."Ordinal" AS ordinal,k."Body" AS excerpt,ts_rank_cd(k."SearchVector",q.term) AS rank
+ SELECT d."Id"::text AS id,d."Title" AS title,d."Publisher" AS publisher,d."Version" AS version,d."SourceUrl" AS "sourceUrl",d."RightsReference" AS "rightsReference",k."Ordinal" AS ordinal,k."Body" AS excerpt,ts_rank_cd(k."SearchVector",q.term) AS rank
  FROM dbo."V3KnowledgeChunks" k JOIN dbo."V3KnowledgeDocuments" d ON d."Id"=k."DocumentId" CROSS JOIN q
  WHERE d."RevokedAt" IS NULL AND k."SearchVector" @@ q.term ORDER BY rank DESC,d."Id",k."Ordinal" LIMIT $2`,[term,limit])).rows;
  const history=(await c.query(`WITH q AS (SELECT plainto_tsquery('english',$1) AS term)
- SELECT h."Id"::text AS id,h."Category" AS category,h."Route" AS route,h."Summary" AS excerpt,h."VerifiedAt" AS verifiedAt,ts_rank_cd(h."SearchVector",q.term) AS rank
+ SELECT h."Id"::text AS id,h."Category" AS category,h."Route" AS route,h."Summary" AS excerpt,h."VerifiedAt" AS "verifiedAt",ts_rank_cd(h."SearchVector",q.term) AS rank
  FROM dbo."V3HistoricalKnowledge" h JOIN dbo."WorkOrders" w ON w."Id"=h."WorkOrderId" AND w."Status"='COMPLETED'
  JOIN dbo."Reports" r ON r."Id"=w."ReportId" AND r."Status"='RESOLVED'
  JOIN dbo."Users" u ON u."Id"=h."VerifiedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') CROSS JOIN q
