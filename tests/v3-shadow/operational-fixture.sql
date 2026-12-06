@@ -1,4 +1,5 @@
 -- Extends the disposable shadow fixture only. Never apply to an operational DB.
+ALTER TABLE dbo."MaintenanceRequests" ADD COLUMN "Id" uuid;
 CREATE TABLE dbo."Users" ("Id" uuid PRIMARY KEY,"Role" text,"IsActive" boolean);
 CREATE TABLE dbo."Skills" ("Id" uuid PRIMARY KEY,"IsActive" boolean);
 CREATE TABLE dbo."MaintenanceReviews" ("Id" uuid PRIMARY KEY,"Status" text,"Decision" text,"FinalUrgency" text);
