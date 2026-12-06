@@ -82,7 +82,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
      VALUES ($1,$2,$3,$4,$5,$6,'Assigned by SEEFIX V3 automation')`,[order.Id,m.Id,m.FullName,m.DepartmentOrTrade||m.Role,m.Phone,m.Id===lead.Id]);
   }
   const assigned=await assignWorkOrder(c,{id:order.Id,actorId:SYSTEM_ACTOR,allowReassign:false,body:{
-   assignedPartyName:order.AssignedPartyName|| (members.length===1?lead.FullName:"Internal maintenance crew"),
+   assignedPartyName:order.RouteType==="PROCUREMENT"&&order.AssignedPartyName?order.AssignedPartyName:(members.length===1?lead.FullName:refreshed.department?refreshed.department+" maintenance crew":"Internal maintenance crew"),
    responsibleLeadUserId:lead.Id,responsibleLeadName:lead.FullName,responsibleLeadContact:lead.Phone,responsibleLeadEmail:lead.Email,
    reason:"V3 automatic internal dispatch; approval "+control.ApprovalReference
   }});
