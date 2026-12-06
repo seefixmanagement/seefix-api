@@ -79,3 +79,30 @@ node scripts/verify-release-readiness.js .env HOST/DATABASE .\\release-readiness
 ```
 
 No inventory result authorizes activation. Review the outputs alongside the independently labeled image, Ollama, historical replay and actual device/browser acceptance evidence. Empty samples are not a measured latency result.
+
+### One-pass evidence collection on the AI laptop
+
+Run after the consolidated deployment, on the AI laptop with the API checkout/dependencies and Rust checkout available, in a controlled test session with Ollama available. Create a private `release-inputs.json` outside the repositories with relative paths to the reviewed inputs (absolute paths are allowed for these local file references), the exact intended database target, repeats (1–20), and explicit approval switches. Example placeholders only; never commit secrets or campus data:
+
+```json
+{
+  "apiEnv": "local-api.env",
+  "databaseTarget": "HOST/DATABASE",
+  "providerEnv": "approved-provider.env",
+  "detectorManifest": "detector-cases.json",
+  "historicalManifest": "reviewed-cases.json",
+  "assessmentManifest": "benchmark-cases.json",
+  "rustRepo": "C:/Development/seefix-agents-rust",
+  "repeats": 3,
+  "approvedImageTransfer": true,
+  "controlledBenchmarkSession": true
+}
+```
+
+Set the two approval switches only after actual authorization. Run:
+
+```powershell
+node scripts/run-release-acceptance.js C:\\private\\release-inputs.json C:\\private\\release-evidence-01 --collect-evidence
+```
+
+The output directory must be new. All four commands are attempted once and failures are recorded in `summary.json`; no automatic retries, production changes or activation. The command can take substantial time on the AI laptop. Review the resulting evidence; this is not an authorization engine and cannot replace independent browser/native client acceptance or institutional approval. Existing running inference may distort timing, so arrange a controlled session before confirming the benchmark switch.
