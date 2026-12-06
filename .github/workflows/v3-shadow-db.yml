@@ -17,6 +17,7 @@ on:
       - 'db/migrations/2026-12-06-v3-knowledge.sql'
       - 'src/services/v3-knowledge.js'
       - 'src/routes/v3-knowledge.js'
+      - 'src/routes/maintenance.js'
       - 'src/services/v3-observability.js'
       - 'src/services/v3-hybrid-dispatch.js'
       - 'src/services/v3-decisions.js'
@@ -53,6 +54,7 @@ on:
       - 'db/migrations/2026-12-06-v3-knowledge.sql'
       - 'src/services/v3-knowledge.js'
       - 'src/routes/v3-knowledge.js'
+      - 'src/routes/maintenance.js'
       - 'src/services/v3-observability.js'
       - 'src/services/v3-hybrid-dispatch.js'
       - 'src/services/v3-decisions.js'
@@ -132,3 +134,4 @@ jobs:
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/procurement-hybrid-fixture.sql
       - run: node tests/v3-shadow/procurement-hybrid.mjs
       - run: node tests/v3-shadow/knowledge.mjs
+      - run: node tests/v3-shadow/action-exceptions.mjs
