@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "reviewedOn": "2026-12-06",
+  "status": "REFERENCE_REGISTRY_ONLY",
+  "institutionalAuthorization": false,
+  "importedData": false,
+  "notes": [
+    "These are verified public landing pages and original descriptions, not downloaded source files or validated UCLM records.",
+    "Do not auto-promote any external source, model output or synthetic fixture into executable policy, actual personnel qualifications, inventory, availability, incident history or technical sign-off.",
+    "Confirm source rights, applicability, version and data minimization before document/data ingestion. Use public APIs or published datasets where available; no restricted access or bulk copyrighted crawling.",
+    "Source metadata and attribution accompany each future ingested item; preserve reference/advisory provenance and use a separate test corpus."
+  ],
+  "sources": [
+    {
+      "id": "PH-DEPED-SBRMS-2002",
+      "title": "Revised implementing guidelines for the school-based repair and maintenance scheme",
+      "publisher": "Philippine Department of Education; Supreme Court E-Library",
+      "url": "https://elibrary.judiciary.gov.ph/thebookshelf/showdocs/10/49493",
+      "version": "Memorandum 68, s. 2002",
+      "kind": "procedure_reference",
+      "rights": "Public government reference; verify current applicability and reuse conditions before storing full text.",
+      "use": "Reference for priority, cost estimation, completion documentation and technical monitoring. Not UCLM policy or current procurement law."
+    },
+    {
+      "id": "PH-TESDA-TR",
+      "title": "Training Regulations directory",
+      "publisher": "TESDA",
+      "url": "https://www.tesda.gov.ph/Download?SearchTitle=&Searchcat=Regul",
+      "version": "Directory accessed 2026-12-06",
+      "kind": "competency_reference",
+      "rights": "Public reference; review document-level reuse terms.",
+      "use": "Candidate qualifications and trades; select current nonsuperseded regulations. Never attest a worker's qualification from the directory."
+    },
+    {
+      "id": "CA-UPEI-PRIORITY",
+      "title": "Work Order Priorities",
+      "publisher": "University of Prince Edward Island",
+      "url": "https://www.upei.ca/facilities/work-order-priorities",
+      "version": "Page accessed 2026-12-06",
+      "kind": "procedure_reference",
+      "rights": "Publicly accessible, no open license confirmed; retain link and original brief summary only unless reuse permission established.",
+      "use": "Emergency escalation, routine scheduling based on personnel/material availability and deferred work. Do not adopt foreign service targets as UCLM commitments."
+    },
+    {
+      "id": "US-CORNELL-SR",
+      "title": "Entering a Service Request Online",
+      "publisher": "Cornell Facilities and Campus Services",
+      "url": "https://fcs.cornell.edu/entering-service-request-online",
+      "version": "Page accessed 2026-12-06",
+      "kind": "procedure_reference",
+      "rights": "Publicly accessible, no open license confirmed; link and original brief summary only.",
+      "use": "Request review, internal or central maintenance routing, assignment, hold, closure and notifications as design references."
+    },
+    {
+      "id": "US-FEMP-OM",
+      "title": "Operations and Maintenance in Federal Facilities",
+      "publisher": "US Department of Energy FEMP",
+      "url": "https://www.energy.gov/cmei/femp/operations-and-maintenance-federal-facilities",
+      "version": "Page accessed 2026-12-06",
+      "kind": "technical_reference",
+      "rights": "Public government resource; check individual linked guide and third-party materials.",
+      "use": "Equipment and utility maintenance guidance and preventive maintenance reference."
+    },
+    {
+      "id": "US-FEMP-EQUIPMENT",
+      "title": "Equipment Operations and Maintenance Summaries",
+      "publisher": "US Department of Energy FEMP",
+      "url": "https://www.energy.gov/cmei/femp/equipment-operations-and-maintenance-summaries",
+      "version": "Page accessed 2026-12-06",
+      "kind": "technical_reference",
+      "rights": "Public reference; verify asset-level reuse and applicability.",
+      "use": "Candidate equipment-specific inspection and maintenance requirements; manufacturer instructions take precedence for actual equipment."
+    },
+    {
+      "id": "FMUCD-2024-V1",
+      "title": "Facility Management Unified Classification Database",
+      "publisher": "Pampana, Jeon, Yoon and Weidner; Mendeley Data",
+      "url": "https://data.mendeley.com/datasets/cb8d2nsjss/1",
+      "version": "1; DOI 10.17632/cb8d2nsjss.1",
+      "kind": "historical_dataset",
+      "rights": "CC BY 4.0 per dataset landing page; attribution required.",
+      "use": "Historical work-order, component, labor and cost data from 12 US/Canadian universities, 2002–2021. Inspect actual CSV columns and anonymize before ingest; not verified UCLM history or authoritative routing/sign-off labels."
+    },
+    {
+      "id": "NYC-HPD-OPEN",
+      "title": "HPD Open Data",
+      "publisher": "New York City Housing Preservation and Development",
+      "url": "https://www.nyc.gov/site/hpd/about/open-data.page",
+      "version": "Page accessed 2026-12-06",
+      "kind": "historical_dataset",
+      "rights": "Public portal; verify dataset terms and field-level privacy before ingestion.",
+      "use": "Supplementary emergency repair and housing complaint records. Do not equate charges, complaints or administrative closure with technically verified repair."
+    },
+    {
+      "id": "MBDD2025-V1",
+      "title": "MBDD2025 building surface defects",
+      "publisher": "Zha et al.; Zenodo",
+      "url": "https://zenodo.org/records/15622584",
+      "version": "1.0; DOI 10.5281/zenodo.15622584",
+      "kind": "real_image_benchmark",
+      "rights": "Public download available; exact dataset license not established in retrieved landing page text. Confirm before download/reuse.",
+      "use": "14,471 labeled UAV building surface images described in Scientific Data article https://www.nature.com/articles/s41597-025-06318-5. Domain coverage includes cracks, leakage, corrosion, material detachment and bulging; no repair acceptance labels."
+    },
+    {
+      "id": "GENIMAGE-2023",
+      "title": "GenImage",
+      "publisher": "GenImage research team",
+      "url": "https://genimage-dataset.github.io/",
+      "version": "2023 benchmark",
+      "kind": "authenticity_benchmark",
+      "rights": "CC BY-NC-SA 4.0 plus dataset terms; noncommercial academic/testing only subject to terms; not approved for commercial deployment training.",
+      "use": "Real/generated and cross-generator/degraded-image detector evaluation. Review upstream real-image rights and hold out unseen generators."
+    },
+    {
+      "id": "OPENFAKE-V2",
+      "title": "OpenFake",
+      "publisher": "ComplexDataLab",
+      "url": "https://huggingface.co/datasets/ComplexDataLab/OpenFake",
+      "version": "v2 dataset card accessed 2026-12-06",
+      "kind": "authenticity_benchmark",
+      "rights": "Dataset card states CC BY-SA 4.0 with noncommercial subsets for proprietary generators; check subset and upstream rights. No blanket commercial use.",
+      "use": "Held-out generator and in-the-wild detector evaluation; political/social imagery differs from campus defects, and some labels are noisy. Exclude sensitive/nonrelevant content."
+    }
+  ]
+}
