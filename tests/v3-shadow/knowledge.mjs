@@ -17,6 +17,10 @@ const base="http://127.0.0.1:"+server.address().port+"/knowledge";
 const call=async(method,path,body,actor=sup)=>{const r=await fetch(base+path,{method,headers:{"Content-Type":"application/json",Authorization:"Bearer "+signAccessToken({id:actor,role:actor===sup?"MAINTENANCE_SUPERVISOR":"WORKER",email:"fixture@example.invalid"},0)},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,body:await r.json()};};
 const doc={sourceKey:"fixture-sop",version:"1",title:"Fixture fixturewater maintenance",publisher:"Fixture publisher",sourceUrl:"https://example.invalid/sop",rightsReference:"Fixture permission",contentKind:"AUTHORIZED_DOCUMENT",body:"Inspect fixturewater leaks and isolate the affected area.\n\n"+"Reference paragraph ".repeat(200),confirmRights:true,confirmNoPersonalData:true};
 try{
+ const catalog=await call("GET","/catalog?q=");
+ assert.equal(catalog.status,200);assert.equal(catalog.body.total,204);assert.equal(catalog.body.status,"DRAFT_UNVALIDATED");assert.ok(catalog.body.items.every(x=>!x.approved&&x.candidateRoute==="HUMAN_REVIEW"));
+ const specific=await call("GET","/catalog?q=exposed%20conductor");assert.ok(specific.body.items.some(x=>x.defectCode==="exposed_conductor"));
+ assert.equal((await call("GET","/catalog?q=",undefined,worker)).status,403);
  assert.ok(chunkDocument(doc.body).every(x=>x.length<=1600));
  assert.equal((await call("POST","/documents",doc,worker)).status,403);
  assert.equal((await call("GET","/search?q=fixturewater",undefined,worker)).status,403);
