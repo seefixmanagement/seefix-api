@@ -34,7 +34,7 @@ export function recommendDispatch({order,requirements=[],workers=[],readiness,ex
   const required=requirements.filter(r=>r.IsRequired===true||r.IsLeadSkill===true);
   if (!required.length||required.some(r=>!r.SkillId||r.SkillActive!==true||!level(r.MinimumProficiencyLevel))) return review("Required skill IDs and verified minimum proficiency levels are missing.");
   const covers=(w,r)=>w.skills?.some(s=>s.SkillId===r.SkillId && level(s.Proficiency)&&Number(s.Proficiency)>=Number(r.MinimumProficiencyLevel)&&time(s.ExpiresAt)>=end&&s.RevokedAt==null);
-  const eligible=workers.filter(w=>w.IsActive===true&&roles.has(w.Role)&&w.Busy===false&&w.availability?.some(a=>a.RevokedAt==null&&time(a.AvailableFrom)<=start&&time(a.AvailableUntil)>=end)&&required.some(r=>covers(w,r))).sort((a,b)=>Number(a.ActiveCount)-Number(b.ActiveCount)||String(a.Id).localeCompare(String(b.Id)));
+  const eligible=workers.filter(w=>w.IsActive===true&&roles.has(w.Role)&&w.Busy===false&&!(w.leave??[]).some(l=>l.RevokedAt==null&&time(l.LeaveFrom)<end&&time(l.LeaveUntil)>start)&&w.availability?.some(a=>a.RevokedAt==null&&time(a.AvailableFrom)<=start&&time(a.AvailableUntil)>=end)&&required.some(r=>covers(w,r))).sort((a,b)=>Number(a.ActiveCount)-Number(b.ActiveCount)||String(a.Id).localeCompare(String(b.Id)));
   if (eligible.length<crew) return wait("Not enough qualified, available and unassigned workers.");
   // Bounded search; no unbounded combinatorial optimization. Return review if search budget exhausted.
   let attempts=0, exhausted=false;
