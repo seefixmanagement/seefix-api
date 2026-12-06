@@ -1,6 +1,6 @@
 -- Extends the disposable shadow fixture only. Never apply to an operational DB.
 ALTER TABLE dbo."MaintenanceRequests" ADD COLUMN "Id" uuid;
-CREATE TABLE dbo."Users" ("Id" uuid PRIMARY KEY,"Role" text,"IsActive" boolean);
+CREATE TABLE dbo."Users" ("Id" uuid PRIMARY KEY,"Role" text,"IsActive" boolean,"PasswordHash" text);
 CREATE TABLE dbo."Skills" ("Id" uuid PRIMARY KEY,"IsActive" boolean);
 CREATE TABLE dbo."MaintenanceReviews" ("Id" uuid PRIMARY KEY,"Status" text,"Decision" text,"FinalUrgency" text);
 CREATE TABLE dbo."MaintenanceRequestSkills" ("MaintenanceRequestId" uuid,"SkillId" uuid,"MinimumProficiencyLevel" smallint,"IsRequired" boolean,"IsLeadSkill" boolean);
@@ -8,11 +8,12 @@ CREATE TABLE dbo."ProcurementHandoffs" ("Id" uuid PRIMARY KEY,"MaintenanceReview
 CREATE TABLE dbo."ProcurementOutcomes" ("Id" uuid PRIMARY KEY,"MaintenanceRequestId" uuid,"ProcurementHandoffId" uuid,"ExecutionType" text,"AssignedPartyName" text,"ResponsibleLeadUserId" uuid,"ResponsibleLeadName" text,"ResponsibleLeadEmail" text);
 CREATE TABLE dbo."WorkOrderPeople" ("WorkOrderId" uuid,"UserId" uuid);
 ALTER TABLE dbo."WorkOrders" ADD COLUMN "MaintenanceReviewId" uuid,ADD COLUMN "MaintenanceRequestId" uuid,ADD COLUMN "UpdatedAt" timestamptz DEFAULT now(),ADD COLUMN "PlannedStartAt" timestamptz,ADD COLUMN "PlannedLaborHours" numeric,ADD COLUMN "PlannedCrewSize" integer;
-INSERT INTO dbo."Users" VALUES ('10000000-0000-0000-0000-000000000001','WORKER',true),('10000000-0000-0000-0000-000000000002','MAINTENANCE_SUPERVISOR',true),('10000000-0000-0000-0000-000000000003','WORKER',true);
+INSERT INTO dbo."Users" ("Id","Role","IsActive") VALUES ('10000000-0000-0000-0000-000000000001','WORKER',true),('10000000-0000-0000-0000-000000000002','MAINTENANCE_SUPERVISOR',true),('10000000-0000-0000-0000-000000000003','WORKER',true);
 INSERT INTO dbo."Skills" VALUES ('20000000-0000-0000-0000-000000000001',true);
 INSERT INTO dbo."MaintenanceReviews" VALUES ('30000000-0000-0000-0000-000000000001','COMPLETED','INTERNAL','Low'),('30000000-0000-0000-0000-000000000002','COMPLETED','PROCUREMENT','Low');
 INSERT INTO dbo."MaintenanceRequestSkills" VALUES ('40000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001',3,true,true);
-UPDATE dbo."Reports" SET "AiNeedsReview"=false,"RiskImmediateDanger"=false,"RiskElectricalExposure"=false,"RiskFireOrSmokeIndicator"=false,"RiskStructuralInstabilityIndicator"=false,"RiskActiveFlooding"=false,"RiskBlockedAccessOrExit"=false WHERE "ReportNo"='RPT-LOW';
+ALTER TABLE dbo."Reports" ADD COLUMN "RiskPublicAccessExposure" boolean;
+UPDATE dbo."Reports" SET "RiskPublicAccessExposure"=false,"AiNeedsReview"=false,"RiskImmediateDanger"=false,"RiskElectricalExposure"=false,"RiskFireOrSmokeIndicator"=false,"RiskStructuralInstabilityIndicator"=false,"RiskActiveFlooding"=false,"RiskBlockedAccessOrExit"=false WHERE "ReportNo"='RPT-LOW';
 INSERT INTO dbo."WorkOrders" ("Id","WorkOrderNo","ReportId","Status","ExecutionType","RouteType","MaintenanceReviewId","MaintenanceRequestId","PlannedStartAt","PlannedLaborHours","PlannedCrewSize")
 VALUES ('50000000-0000-0000-0000-000000000001','WO-FIXTURE-INTERNAL','00000000-0000-0000-0000-000000000001','PENDING_ASSIGNMENT','INTERNAL','INTERNAL','30000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001',now()+interval '1 hour',2,1);
 INSERT INTO dbo."ProcurementHandoffs" VALUES ('60000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000002','COMPLETED');
