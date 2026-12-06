@@ -21,6 +21,7 @@ const migrations = [
   "2026-12-06-v3-decisions.sql",
   "2026-12-06-v3-hybrid-dispatch.sql",
   "2026-12-06-v3-observability.sql",
+  "2026-12-06-v3-knowledge.sql",
 ];
 const base = {
   ReportImages:"Id ReportId CloudinaryAssetId PublicId Version CreatedAt",
@@ -41,6 +42,9 @@ const base = {
   v_ReportPriorityLive: "Id LivePriorityScore",
 };
 const added = {
+  V3KnowledgeDocuments:"Id SourceKey Version Title Publisher SourceUrl RightsReference ContentKind ContentHash RecordedBy RecordedAt RevokedAt",
+  V3KnowledgeChunks:"DocumentId Ordinal Body SearchVector",
+  V3HistoricalKnowledge:"Id WorkOrderId SourceRevision Category Route Summary EvidenceReference VerifiedBy VerifiedAt RevokedAt SearchVector",
   V3JobAdvice:"JobId Mode Action Reason PolicyVersion RuleIds CreatedAt",
   V3WorkerHeartbeats:"WorkerId Lane LastSeenAt Status LastJobId DurationMs Passes Processed",
   V3SafetyEscalations:"Id ReportId Signal Fingerprint CreatedAt",
