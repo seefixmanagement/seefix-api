@@ -25,9 +25,9 @@ try {
   await c.query(`UPDATE dbo."V3DispatchReadiness" SET "${field}"=true WHERE "WorkOrderId"=$1`,[internal]);
   await expect(internal,"RECOMMEND_INTERNAL");
  }
- await c.query(`UPDATE dbo."V3DispatchReadiness" SET "ExpiresAt"=now()-interval '1 second' WHERE "WorkOrderId"=$1`,[internal]);
+ await c.query(`UPDATE dbo."V3DispatchReadiness" SET "VerifiedAt"=now()-interval '1 hour',"ExpiresAt"=now()-interval '1 second' WHERE "WorkOrderId"=$1`,[internal]);
  await expect(internal,"WAIT_DEPENDENCY");
- await c.query(`UPDATE dbo."V3DispatchReadiness" SET "ExpiresAt"=now()+interval '5 hours' WHERE "WorkOrderId"=$1`,[internal]);
+ await c.query(`UPDATE dbo."V3DispatchReadiness" SET "VerifiedAt"=now(),"ExpiresAt"=now()+interval '5 hours' WHERE "WorkOrderId"=$1`,[internal]);
  await expect(internal,"RECOMMEND_INTERNAL");
  const leave=(await c.query(`INSERT INTO dbo."V3WorkerLeave" ("UserId","LeaveFrom","LeaveUntil","EvidenceReference","RecordedBy") VALUES ($1,now()+interval '90 minutes',now()+interval '120 minutes','approved fixture leave',$2) RETURNING "Id"`,[worker,supervisor])).rows[0];
  await expect(internal,"WAIT_DEPENDENCY");
