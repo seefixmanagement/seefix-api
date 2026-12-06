@@ -78,6 +78,14 @@ try{
  await query('DELETE FROM dbo."WorkOrderImages" WHERE "WorkOrderId"=$1',[wo.Id]);await submit(wo,{resolved:false,still:true});
  const rw=await execute("COMPLETION",wo.Id);assert.equal(rw.action,"REWORK",JSON.stringify(rw));assert.equal((await get("WorkOrders",wo.Id)).Status,"REWORK_REQUIRED");
  await query('DELETE FROM dbo."WorkOrderImages" WHERE "WorkOrderId"=$1',[wo.Id]);await submit(wo,{risk:true});
+ // A legacy one-before assessment cannot authorize multi-before completion.
+ await image("report-image",wo.ReportId,"c".repeat(64));
+ const updateContract=async (contract)=>query('UPDATE dbo."WorkOrders" SET "CompletionAssessmentJson"=jsonb_set("CompletionAssessmentJson",\'{evidence_contract}\',$2::jsonb) WHERE "Id"=$1',[wo.Id,JSON.stringify(contract)]);
+ const original=(await get("WorkOrders",wo.Id)).CompletionAssessmentJson.evidence_contract;
+ assert.equal((await tx(c=>completionDecision(c,wo.Id))).action,"HUMAN_REVIEW");
+ await updateContract({...original,version:"v3-visual-evidence-2",before_count:2,distinct_before_count:1});
+ assert.equal((await tx(c=>completionDecision(c,wo.Id))).action,"HUMAN_REVIEW");
+ await updateContract({...original,version:"v3-visual-evidence-2",before_count:2,distinct_before_count:2});
  const preview=await tx(c=>completionDecision(c,wo.Id));assert.equal(preview.action,"HUMAN_REVIEW");assert.match(preview.reason,/sign-off/);
  const inspector=randomUUID();
  await query(`INSERT INTO dbo."Users" ("Id","Role","IsActive","FullName","Email","PasswordHash","EmailVerificationRequired") VALUES ($1,'WORKER',true,'Fixture Independent Inspector',$2,'fixture',false)`,[inspector,inspector+"@example.invalid"]);
