@@ -34,7 +34,7 @@ export async function dispatchPreview(client,id) {
   // Exclude workers on ANY unfinished assignment, even where its schedule is missing.
   const leaveReady=(await client.query(`SELECT to_regclass('dbo."V3WorkerLeave"') IS NOT NULL AS ready`)).rows[0]?.ready;
   if(!leaveReady)return {action:"HUMAN_REVIEW",reason:"Final V3 leave/shift schema not installed; dispatch eligibility is not fully verified.",executionAllowed:false};
-  const workers=(await client.query(`SELECT u."Id",u."Role",u."IsActive",
+  const workers=(await client.query(`SELECT u."Id",u."Role",u."IsActive",u."DepartmentOrTrade",
     EXISTS (SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"<>$1 AND w."Status" NOT IN ('COMPLETED','CANCELLED')
       AND (w."ResponsibleLeadUserId"=u."Id" OR EXISTS (SELECT 1 FROM dbo."WorkOrderPeople" p WHERE p."WorkOrderId"=w."Id" AND p."UserId"=u."Id"))) AS "Busy",
     (SELECT count(*)::int FROM dbo."WorkOrders" w WHERE w."ResponsibleLeadUserId"=u."Id" AND w."Status" NOT IN ('COMPLETED','CANCELLED')) AS "ActiveCount",
