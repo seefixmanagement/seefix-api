@@ -46,5 +46,22 @@ try{
  assert.equal((await executeWorkflowJob(lease)).status,"STALE_LEASE");
  assert.equal((await query('SELECT count(*)::int AS n FROM dbo."V3ExternalDispatches" WHERE "WorkOrderId"=$1',[id])).rows[0].n,1);
  assert.equal((await query('SELECT count(*)::int AS n FROM dbo."AuditLogs" WHERE "EntityId"=$1 AND "Action" IN (\'V3_DISPATCH_EXTERNAL\',\'V3_EXTERNAL_DELIVERED\',\'V3_EXTERNAL_ACKNOWLEDGED\')',[id])).rows[0].n,3);
- console.log("External outcome, coordinator wait/resume, assignment, delivery, acknowledgment, access and idempotency passed.");
+ // Independent registered-lead scenario: physical lead and operator need not be the same person.
+ const id2="50000000-0000-0000-0000-000000000022",review2="30000000-0000-0000-0000-000000000022",request2="40000000-0000-0000-0000-000000000022",handoff2="60000000-0000-0000-0000-000000000022",outcome2="70000000-0000-0000-0000-000000000022";
+ await query('INSERT INTO dbo."MaintenanceReviews" ("Id","Status","Decision","FinalUrgency") VALUES ($1,\'COMPLETED\',\'PROCUREMENT\',\'Low\')',[review2]);
+ await query('INSERT INTO dbo."ProcurementHandoffs" ("Id","MaintenanceReviewId","Status") VALUES ($1,$2,\'COMPLETED\')',[handoff2,review2]);
+ await query(`INSERT INTO dbo."ProcurementOutcomes" ("Id","MaintenanceRequestId","ProcurementHandoffId","ExecutionType","AssignedPartyName","ResponsibleLeadUserId","ResponsibleLeadName","ResponsibleLeadEmail") VALUES ($1,$2,$3,'AGENCY','Fixture registered agency',$4,'Fixture registered lead','lead@example.invalid')`,[outcome2,request2,handoff2,other]);
+ await query(`INSERT INTO dbo."WorkOrders" ("Id","WorkOrderNo","ReportId","Status","ExecutionType","RouteType","MaintenanceReviewId","MaintenanceRequestId","ProcurementOutcomeId","PlannedStartAt","PlannedLaborHours","PlannedCrewSize")
+ VALUES ($1,'WO-REGISTERED-EXTERNAL',$2,'PENDING_ASSIGNMENT','AGENCY','PROCUREMENT',$3,$4,$5,now()+interval '1 hour',2,1)`,[id2,assigned.ReportId,review2,request2,outcome2]);
+ await query(`INSERT INTO dbo."V3DispatchReadiness" ("WorkOrderId","WorkOrderUpdatedAt","MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady","EvidenceReference","VerifiedBy","ExpiresAt") SELECT "Id","UpdatedAt",true,true,true,true,'fixture',$2,now()+interval '1 day' FROM dbo."WorkOrders" WHERE "Id"=$1`,[id2,sup]);
+ await query(`INSERT INTO dbo."V3ExternalCoordination" ("WorkOrderId","ProcurementOutcomeId","WorkOrderUpdatedAt","CoordinatorUserId","DeliveryChannel","EvidenceReference","VerifiedBy","ExpiresAt") SELECT "Id","ProcurementOutcomeId","UpdatedAt",$2,'DOCUMENT','fixture separate coordinator',$3,now()+interval '1 day' FROM dbo."WorkOrders" WHERE "Id"=$1`,[id2,coord,sup]);
+ await query('SELECT dbo."V3DiscoverWorkflowJobs"()');
+ await query('UPDATE dbo."V3WorkflowJobs" SET "Priority"=4000000 WHERE "EntityId"=$1 AND "Status"=\'PENDING\'',[id2]);
+ const j=(await query('SELECT * FROM dbo."V3ClaimWorkflowJob"($1,60)',['registered-external-fixture'])).rows[0];
+ assert.equal(j.EntityId,id2);
+ assert.equal((await executeWorkflowJob({jobId:String(j.Id),owner:'registered-external-fixture',attempt:j.Attempts})).executed,true);
+ const assigned2=(await query('SELECT * FROM dbo."WorkOrders" WHERE "Id"=$1',[id2])).rows[0];
+ assert.equal(assigned2.ResponsibleLeadUserId,other);assert.equal(assigned2.AssignedPartyName,"Fixture registered agency");
+ assert.equal((await currentExternalDispatch({query},id2)).CoordinatorUserId,coord);
+ console.log("External name-only and registered outcomes, coordinator wait/resume, assignment, delivery, acknowledgment, access and idempotency passed.");
 }finally{await pool.end();}
