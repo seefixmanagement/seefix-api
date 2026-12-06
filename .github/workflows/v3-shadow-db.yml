@@ -113,11 +113,13 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/operational-fixture.sql
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/operational-auth-fixture.sql
+      - run: node tests/v3-shadow/schema-preflight.mjs before
       - name: Apply all V3 migrations atomically and verify replay
         run: |
           printf 'DATABASE_URL=postgresql://test:fixture-only@localhost:5432/seefix_shadow_test\n' > "$RUNNER_TEMP/v3-fixture.env"
           node scripts/update-v3-database.js --env-file "$RUNNER_TEMP/v3-fixture.env" --confirm-target localhost:5432/seefix_shadow_test
           node scripts/update-v3-database.js --env-file "$RUNNER_TEMP/v3-fixture.env" --confirm-target localhost:5432/seefix_shadow_test
+      - run: node tests/v3-shadow/schema-preflight.mjs after
       - run: node tests/v3-shadow/operational-preview.mjs
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/workflow-queue.sql
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/workflow-discovery.sql
