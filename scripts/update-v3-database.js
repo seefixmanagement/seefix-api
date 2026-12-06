@@ -14,12 +14,13 @@ const migrations = [
   "2026-12-06-v3-operational-facts.sql",
   "2026-12-06-v3-workflow-queue.sql",
   "2026-12-06-v3-workflow-discovery.sql",
+  "2026-12-06-v3-internal-dispatch.sql",
 ];
 const base = {
-  Reports: "Id ReportNo Status AgentStatus ScopeDecision CreatedAt AiNeedsReview AiRecommendedUrgency AiCategory AgentAttemptCount RiskImmediateDanger RiskElectricalExposure RiskFireOrSmokeIndicator RiskStructuralInstabilityIndicator RiskActiveFlooding RiskBlockedAccessOrExit",
+  Reports: "Id ReportNo Status AgentStatus ScopeDecision CreatedAt AiNeedsReview AiRecommendedUrgency AiCategory AgentAttemptCount RiskImmediateDanger RiskElectricalExposure RiskFireOrSmokeIndicator RiskStructuralInstabilityIndicator RiskActiveFlooding RiskBlockedAccessOrExit RiskPublicAccessExposure",
   MaintenanceRequests: "Id ReportId Status",
   WorkOrders: "Id WorkOrderNo ReportId CreatedAt Status ExecutionType RouteType ProcurementOutcomeId ResponsibleLeadUserId ResponsibleLeadName CompletionAgentStatus CompletionVisualResult CompletionAgentAttemptCount MaintenanceReviewId MaintenanceRequestId UpdatedAt PlannedStartAt PlannedLaborHours PlannedCrewSize",
-  Users: "Id Role IsActive",
+  Users: "Id Role IsActive FullName Email PasswordHash EmailVerificationRequired",
   Skills: "Id IsActive",
   MaintenanceReviews: "Id Status Decision FinalUrgency",
   MaintenanceRequestSkills: "MaintenanceRequestId SkillId MinimumProficiencyLevel IsRequired IsLeadSkill",
@@ -29,6 +30,8 @@ const base = {
   v_ReportPriorityLive: "Id LivePriorityScore",
 };
 const added = {
+  V3AutomationControl: "Id Mode InternalDispatchEnabled ApprovalReference ApprovedBy ExpiresAt Revision UpdatedAt",
+  V3DispatchReservations: "Id WorkOrderId UserId JobId ReservedAt ReleasedAt",
   V3WorkflowJobs: "Facts Id TaskType EntityId RevisionKey Priority Status AvailableAt Attempts MaxAttempts LeaseOwner LeaseUntil LastReason CreatedAt UpdatedAt",
   V3PolicyVersions: "Version Status Rules CreatedAt",
   V3ShadowDecisions: "Id EntityId ReferenceNo Phase PolicyVersion Facts FactHash Action RuleIds Reason Priority CreatedAt",
