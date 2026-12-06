@@ -81,7 +81,8 @@ router.get("/:id/dispatch-preview", ASSIGN_ROLES, async (req,res,next)=>{
 });
 router.get("/:id/external-delivery",WORK_ROLES,async(req,res,next)=>{try{
  await workOrderAccess(req.params.id,req.user,{readOnly:true});
- res.set("Cache-Control","no-store");res.json({delivery:await currentExternalDispatch({query},req.params.id)});
+ const delivery=await currentExternalDispatch({query},req.params.id);
+ res.set("Cache-Control","no-store");res.json({delivery,canRecord:!!delivery&&(delivery.CoordinatorUserId===req.user.id||["ADMIN","MAINTENANCE_SUPERVISOR"].includes(req.user.role))});
 }catch(e){next(e);}});
 router.put("/:id/external-delivery",WORK_ROLES,async(req,res,next)=>{try{
  const delivery=await withTransaction(req.user.id,c=>recordExternalDelivery(c,{id:req.params.id,user:req.user,step:req.body?.step,reference:req.body?.reference}));
