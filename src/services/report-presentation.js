@@ -6,6 +6,8 @@
  * Model explanation/Agent errors are NEVER presented as trusted user copy.
  */
 
+const AUTOMATION_ACTOR="f3000000-0000-4000-8000-000000000001";
+function automated(row){return row?.ReviewedBy===AUTOMATION_ACTOR||row?.reviewedBy===AUTOMATION_ACTOR;}
 function firstDefined(row, ...keys) {
   for (const key of keys) {
     if (row?.[key] !== undefined) return row[key];
@@ -56,9 +58,10 @@ export function reportScreening(row) {
     return {
       code: "HUMAN_NO_ACTION",
       title: "No maintenance action required",
-      message: "The Maintenance Team reviewed your report and determined that no corrective maintenance is required at this time.",
+      message: automated(row) ? "The approved maintenance policy determined that no corrective maintenance is required, using independently verified evidence." : "The Maintenance Team reviewed your report and determined that no corrective maintenance is required at this time.",
       nextAction: "NONE",
       source: "MAINTENANCE_REVIEW",
+      decisionSource: automated(row) ? "AUTOMATED_POLICY" : "HUMAN_REVIEW",
       needsMaintenanceReview: false,
       isActionable: false,
     };
@@ -67,9 +70,10 @@ export function reportScreening(row) {
     return {
       code: "HUMAN_DUPLICATE",
       title: "Related report already exists",
-      message: "The Maintenance Team linked this submission to an existing report.",
+      message: automated(row) ? "The approved maintenance policy linked this submission to a verified existing incident." : "The Maintenance Team linked this submission to an existing report.",
       nextAction: "NONE",
       source: "MAINTENANCE_REVIEW",
+      decisionSource: automated(row) ? "AUTOMATED_POLICY" : "HUMAN_REVIEW",
       needsMaintenanceReview: false,
       isActionable: false,
     };
@@ -162,7 +166,7 @@ export function reportScreening(row) {
 /** Additive response wrapper. Never alter audit/event/DB values. */
 export function presentReport(row, { reporter = false } = {}) {
   if (!row) return row;
-  const result = { ...row, screening: reportScreening(row) };
+  const result = { ...row, screening: reportScreening(row), decisionSource: automated(row) ? "AUTOMATED_POLICY" : row.ReviewedBy || row.reviewedBy ? "HUMAN_REVIEW" : null };
   if ("LivePriorityScore" in result)
     result.LivePriorityScore = displayPriority(row, result.LivePriorityScore);
   if ("priorityScore" in result)

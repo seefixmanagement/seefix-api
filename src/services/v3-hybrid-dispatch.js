@@ -26,11 +26,13 @@ export async function saveHybridPlan(c,actor,id,b){
  await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","Metadata") VALUES ($1,'USER','V3_HYBRID_PLAN','WORK_ORDER',$2,$3::jsonb)`,[actor,id,JSON.stringify(row)]);
  await c.query('UPDATE dbo."V3AutomationControl" SET "Revision"="Revision"+1 WHERE "Id"=1');return row;
 }
-export async function reserveHybridCrew(c,job,order,preview){
+export async function reserveHybridCrew(c,job,order,preview,recheck){
  const ids=[...new Set(preview.crewUserIds)].sort();
  if(!ids.length||!ids.includes(preview.internalLeadUserId)||ids.includes(order.ResponsibleLeadUserId))fail("Invalid hybrid crew.","V3_STALE_CREW",409);
  const members=(await c.query('SELECT "Id","FullName","Role","DepartmentOrTrade","Phone","IsActive" FROM dbo."Users" WHERE "Id"=ANY($1::uuid[]) ORDER BY "Id" FOR UPDATE',[ids])).rows;
  if(members.length!==ids.length||members.some(x=>!x.IsActive))fail("Hybrid crew changed.","V3_STALE_CREW",409);
+ const fresh=await recheck();
+ if(fresh.action!=="RECOMMEND_HYBRID"||fresh.internalLeadUserId!==preview.internalLeadUserId||JSON.stringify([...fresh.crewUserIds].sort())!==JSON.stringify(ids))fail("Hybrid crew eligibility changed.","V3_STALE_CREW",409);
  for(const m of members){
   await c.query('INSERT INTO dbo."V3DispatchReservations" ("WorkOrderId","UserId","JobId") VALUES ($1,$2,$3)',[order.Id,m.Id,job.Id]);
   await c.query(`INSERT INTO dbo."WorkOrderPeople" ("WorkOrderId","UserId","FullName","RoleOrTrade","Contact","IsLead","Notes") VALUES ($1,$2,$3,$4,$5,false,$6)`,[order.Id,m.Id,m.FullName,m.DepartmentOrTrade||m.Role,m.Phone,m.Id===preview.internalLeadUserId?"V3 hybrid internal support lead":"V3 hybrid internal support"]);

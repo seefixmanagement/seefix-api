@@ -120,7 +120,7 @@ async function completionPolicy(c,w){
  const m=(await c.query('SELECT * FROM dbo."MaintenanceRequests" WHERE "Id"=$1',[w.MaintenanceRequestId])).rows[0];
  if(!m)return null;
  const cap=await retrieveCapability(c,{category:m.EffectiveCategory,requiredService:m.RequiredService,requiredCapability:m.RequiredCapability});
- if(!cap)return null;
+ if(!cap||!cap.capability.ExactScopeOfWork||cap.capability.ExactScopeOfWork!==m.ScopeOfWork)return null;
  return (await c.query(`SELECT p.* FROM dbo."V3CompletionPolicies" p JOIN dbo."Users" u ON u."Id"=p."ApprovedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE p."CapabilityPolicyId"=$1 AND p."RevokedAt" IS NULL`,[cap.capability.Id])).rows[0]??null;
 }
 async function qualifiedInspector(c,w,id){

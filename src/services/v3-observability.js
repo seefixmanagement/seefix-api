@@ -53,6 +53,6 @@ export async function recordEvidenceReview(c,actor,id,b){
  const row=(await c.query(`INSERT INTO dbo."V3EvidenceReviews" ("ImageCheckId","Disposition","EvidenceReference","ReviewedBy") VALUES ($1,$2,$3,$4) RETURNING *`,[id,b.disposition,b.evidenceReference.trim(),actor])).rows[0];
  await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","Metadata") VALUES ($1,'USER','V3_EVIDENCE_REVIEW','AUTOMATION',$2::jsonb)`,[actor,JSON.stringify({checkId:id,disposition:b.disposition,reference:b.evidenceReference.trim()})]);
  // The check remains immutable/non-PASS; replacement must pass a fresh detector check.
- await notifyRole(c,"MAINTENANCE_SUPERVISOR",{type:"V3_EVIDENCE_REVIEW_RECORDED",title:"Image evidence review recorded",message:"A non-pass image check was reviewed. Original screening verdict was retained.",entityType:"USER",entityId:check.UserId,deduplicationKey:"v3-evidence-review:"+row.Id});
+ await notifyRole(c,"MAINTENANCE_SUPERVISOR",{type:"V3_EVIDENCE_REVIEW_RECORDED",title:"Image evidence review recorded",message:"A non-pass image check was reviewed. Original screening verdict was retained.",entityType:null,entityId:null,deduplicationKey:"v3-evidence-review:"+row.Id});
  return row;
 }

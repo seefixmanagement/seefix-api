@@ -76,7 +76,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   if(isExternal&&((preview.action==="RECOMMEND_EXTERNAL"&&control.ExternalDispatchEnabled===true)||(preview.action==="RECOMMEND_HYBRID"&&control.HybridDispatchEnabled===true))){
    let crew=[];
    if(preview.action==="RECOMMEND_HYBRID"){
-    crew=await reserveHybridCrew(c,job,order,preview);
+    crew=await reserveHybridCrew(c,job,order,preview,()=>dispatchPreview(c,order.Id));
    }
    const external=await dispatchExternal(c,{job,order,preview,actorId:SYSTEM_ACTOR,control});
    for(const m of crew)await createNotification(c,{userId:m.Id,type:"WORK_ORDER_ASSIGNED",title:"Hybrid crew support assignment",message:external.assigned.WorkOrderNo+" requires your internal support. Coordinate with the lead.",entityType:"WORK_ORDER",entityId:order.Id,deduplicationKey:"v3-hybrid:"+job.Id+":"+m.Id,payload:{status:"ASSIGNED"}});
