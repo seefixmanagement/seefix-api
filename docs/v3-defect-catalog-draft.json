@@ -1,0 +1,142 @@
+{
+  "version": "uclm-defect-catalog-draft-1",
+  "status": "DRAFT_UNVALIDATED",
+  "disclaimer": "Illustrative review material, not actual UCLM policies or staff data. Never use candidateRoute as authorization. All rules require institutional validation.",
+  "items": [
+    {
+      "category": "Electrical and Fire Safety",
+      "defectCode": "outlet_faceplate_damage",
+      "candidateRoute": "INTERNAL",
+      "conditions": "Only after qualified electrical assessment confirms scope and internal authority.",
+      "capability": "Qualified electrical worker",
+      "completionEvidence": "Qualified sign-off where electrical safety affected",
+      "approved": false
+    },
+    {
+      "category": "Electrical and Fire Safety",
+      "defectCode": "distribution_panel_fault",
+      "candidateRoute": "HUMAN_REVIEW",
+      "conditions": "Qualified assessment first; determine procurement from approved capability and materials.",
+      "capability": "Electrical specialist",
+      "completionEvidence": "Qualified sign-off required",
+      "approved": false
+    },
+    {
+      "category": "Structural and Surface Damage",
+      "defectCode": "minor_paint_peeling",
+      "candidateRoute": "INTERNAL",
+      "conditions": "Only after ruling out moisture, falling material and structural concern.",
+      "capability": "Surface maintenance",
+      "completionEvidence": "Visual and evidence verification if routine",
+      "approved": false
+    },
+    {
+      "category": "Structural and Surface Damage",
+      "defectCode": "suspected_structural_instability",
+      "candidateRoute": "HUMAN_REVIEW",
+      "conditions": "Urgent professional assessment; do not infer stability from a photo.",
+      "capability": "Qualified structural professional",
+      "completionEvidence": "Qualified sign-off required",
+      "approved": false
+    },
+    {
+      "category": "Plumbing and Water Damage",
+      "defectCode": "minor_faucet_leak",
+      "candidateRoute": "INTERNAL",
+      "conditions": "Internal authorization, verified skill, parts and readiness.",
+      "capability": "Plumbing",
+      "completionEvidence": "Routine visual plus leak/function check",
+      "approved": false
+    },
+    {
+      "category": "Plumbing and Water Damage",
+      "defectCode": "active_flooding_near_electrical",
+      "candidateRoute": "HUMAN_REVIEW",
+      "conditions": "Immediate safety escalation, qualified assessment.",
+      "capability": "Plumbing and electrical safety",
+      "completionEvidence": "Qualified verification required",
+      "approved": false
+    },
+    {
+      "category": "Access and Safety Hazards",
+      "defectCode": "movable_corridor_obstruction",
+      "candidateRoute": "INTERNAL",
+      "conditions": "Only after confirming safe handling and no hazardous material; immediate safety alert if exit blocked.",
+      "capability": "General maintenance",
+      "completionEvidence": "Verify safe access restored",
+      "approved": false
+    },
+    {
+      "category": "Access and Safety Hazards",
+      "defectCode": "damaged_fire_exit_hardware",
+      "candidateRoute": "HUMAN_REVIEW",
+      "conditions": "Qualified inspection; route based on approved policy and equipment needs.",
+      "capability": "Fire/access safety specialist",
+      "completionEvidence": "Functional safety verification",
+      "approved": false
+    },
+    {
+      "category": "Building Fixtures and Equipment",
+      "defectCode": "loose_non_electrical_furniture",
+      "candidateRoute": "INTERNAL",
+      "conditions": "Only routine low-risk repair with compatible parts and approved capability.",
+      "capability": "General maintenance",
+      "completionEvidence": "Visual plus stability/function check",
+      "approved": false
+    },
+    {
+      "category": "Building Fixtures and Equipment",
+      "defectCode": "specialist_equipment_fault",
+      "candidateRoute": "PROCUREMENT",
+      "conditions": "Only if approved policy requires external service or material acquisition.",
+      "capability": "Equipment specialist",
+      "completionEvidence": "Functional acceptance and sign-off as required",
+      "approved": false
+    },
+    {
+      "category": "Sanitation and Environmental",
+      "defectCode": "routine_litter",
+      "candidateRoute": "INTERNAL",
+      "conditions": "Non-hazardous waste confirmed.",
+      "capability": "Custodial",
+      "completionEvidence": "Visual verification if routine",
+      "approved": false
+    },
+    {
+      "category": "Sanitation and Environmental",
+      "defectCode": "suspected_hazardous_material",
+      "candidateRoute": "HUMAN_REVIEW",
+      "conditions": "Qualified hazard identification; no routine assignment.",
+      "capability": "Environmental safety specialist",
+      "completionEvidence": "Qualified clearance",
+      "approved": false
+    },
+    {
+      "category": "Roads, Walkways and Grounds",
+      "defectCode": "minor_landscaping",
+      "candidateRoute": "INTERNAL",
+      "conditions": "Only where approved scope and no public hazard.",
+      "capability": "Grounds maintenance",
+      "completionEvidence": "Visual verification if routine",
+      "approved": false
+    },
+    {
+      "category": "Roads, Walkways and Grounds",
+      "defectCode": "major_pavement_reconstruction",
+      "candidateRoute": "PROCUREMENT",
+      "conditions": "Only after scope and sourcing policy confirmed.",
+      "capability": "Civil works",
+      "completionEvidence": "Qualified inspection as applicable",
+      "approved": false
+    },
+    {
+      "category": "Other or Uncertain",
+      "defectCode": "unclassified_defect",
+      "candidateRoute": "HUMAN_REVIEW",
+      "conditions": "Insufficient classification or contradictory evidence.",
+      "capability": "To be determined",
+      "completionEvidence": "To be determined",
+      "approved": false
+    }
+  ]
+}
