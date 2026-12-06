@@ -16,14 +16,14 @@ export function recommendDispatch({order,requirements=[],workers=[],readiness,ex
   if (!Number.isInteger(crew)||crew<1||crew>8) return review("Explicit crew size (1–8) required.");
   // Conservative full labor estimate per person; no assumed division of work.
   const end=start+hours*3600000;
-  if (!readiness || time(readiness.WorkOrderUpdatedAt)!==time(order.UpdatedAt) || time(readiness.ExpiresAt)<end ||
+  if (!readiness || !Number.isFinite(time(order.UpdatedAt)) || time(readiness.WorkOrderUpdatedAt)!==time(order.UpdatedAt) || !(time(readiness.ExpiresAt)>=end) ||
     !nonblank(readiness.EvidenceReference) || !["MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady"].every(k=>readiness[k]===true)) return wait("Verified work readiness is missing, stale or expires before scheduled work.");
   if (order.ExecutionType!=="INTERNAL") {
     if (!["AGENCY","CONTRACTOR","INDIVIDUAL","GROUP"].includes(order.ExecutionType)||order.RouteType!=="PROCUREMENT"||
       !order.ProcurementOutcomeId||order.OutcomeHandoffStatus!=="COMPLETED"||order.OutcomeExecutionType!==order.ExecutionType||
       !nonblank(order.OutcomeParty)||!nonblank(order.OutcomeLeadName)&&!order.OutcomeLeadUserId) return review("External execution lacks a complete authorized procurement outcome.");
     if (!external || external.ProcurementOutcomeId!==order.ProcurementOutcomeId || time(external.WorkOrderUpdatedAt)!==time(order.UpdatedAt)||
-      time(external.ExpiresAt)<end || external.CoordinatorActive!==true || !roles.has(external.CoordinatorRole) ||
+      !(time(external.ExpiresAt)>=end) || external.CoordinatorActive!==true || !roles.has(external.CoordinatorRole) ||
       !["EMAIL","DOCUMENT","DIRECT_COORDINATION"].includes(external.DeliveryChannel)||!nonblank(external.EvidenceReference)) return wait("Verified external coordinator or delivery channel is missing.");
     if (order.OutcomeLeadUserId && (order.OutcomeLeadActive!==true || !roles.has(order.OutcomeLeadRole))) return review("Procurement named a registered lead whose access is not verified.");
     if (order.OutcomeLeadUserId && order.OutcomeLeadUserId!==external.CoordinatorUserId) return review("Separate registered external lead/coordinator access requires review.");
