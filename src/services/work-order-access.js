@@ -5,7 +5,7 @@ export async function reservationSchemaReady(db={query}){
  return (await db.query(`SELECT to_regclass('dbo."V3DispatchReservations"') IS NOT NULL AS ready`)).rows[0]?.ready===true;
 }
 export async function workOrderAccess(id,user,{readOnly=false,db={query}}={}){
- const wo=(await db.query('SELECT * FROM dbo."WorkOrders" WHERE "Id"=$1',[id])).rows[0];
+ const wo=(await db.query('SELECT * FROM "dbo"."WorkOrders" WHERE "Id"=$1',[id])).rows[0];
  if(!wo)throw new ApiError(404,"Work Order was not found.","WORK_ORDER_NOT_FOUND");
  if(user.role!=="WORKER"||String(wo.ResponsibleLeadUserId||"")===String(user.id))return {workOrder:wo,accessMode:"OPERATE"};
  if(readOnly&&await reservationSchemaReady(db)){
