@@ -48,3 +48,38 @@ test("explicit transfer and valid image format required",async()=>{
  assert.throws(()=>validateReportCases([{...testCase,approvedForTransfer:false}]));
  await assert.rejects(runReportRegression({...options,approvedImageTransfer:false,fetcher:()=>{throw Error("must not fetch")}}),/Explicit image transfer/);
 });
+
+test("direct multi-image uploads use only signed Cloudinary destination without bearer token",async()=>{
+ const f=mockScenario(),digests=["a".repeat(64),"b".repeat(64)];
+ let uploads=0,posted=false;
+ const files=digests.map(sha256=>({bytes:new Uint8Array([255,216,255,0]),type:"image/jpeg",sha256}));
+ // The mock stores a multipart description; translate the JSON direct report to the same fixture.
+ const fetcher=async(url,opts)=>{
+  if(url.endsWith("/api/uploads/sign"))return {status:200,json:async()=>({uploadUrl:"https://api.cloudinary.com/v1_1/fixture/image/upload",fields:{signature:"fixture",timestamp:1}})};
+  if(url.startsWith("https://api.cloudinary.com/")){
+   assert.equal(opts.headers?.Authorization,undefined);
+   assert.equal(opts.redirect,"error");
+   uploads++;return {status:200,json:async()=>({public_id:"fixture/image-"+uploads})};
+  }
+  if(url.endsWith("/api/reports")&&opts.method==="POST"){
+   const body=JSON.parse(opts.body);assert.deepEqual(body.imageDigests,digests);assert.deepEqual(body.imagePublicIds,["fixture/image-1","fixture/image-2"]);
+   posted=true;const form=testForm();form.append("description",body.description);
+   const res=await f.mock(url,{...opts,body:form});return {status:res.status,json:async()=>({...await res.json(),imageCount:2})};
+  }
+  const res=await f.mock(url,opts);
+  if(url.endsWith("/api/reports/"+reportId))return {status:res.status,json:async()=>({...await res.json(),images:[{},{}]})};
+  return res;
+ };
+ const result=await runReportRegression({...options,cases:[{...testCase,transport:"direct",images:["a.jpg","b.jpg"],files}],fetcher});
+ assert.equal(result.allPassed,true,JSON.stringify(result));assert.equal(uploads,2);assert.equal(posted,true);assert.equal(f.state().cancelled,true);
+});
+test("unexpected signed upload destination is rejected before transferring any photo",async()=>{
+ const f=mockScenario();let transfers=0;
+ const fetcher=async(url,opts)=>{
+  if(url.endsWith("/api/uploads/sign"))return {status:200,json:async()=>({uploadUrl:"https://example.invalid/upload",fields:{}})};
+  if(!url.startsWith("https://seefix-api.vercel.app/")){transfers++;throw Error("unexpected transfer");}
+  return f.mock(url,opts);
+ };
+ const result=await runReportRegression({...options,cases:[{...testCase,transport:"direct"}],fetcher});
+ assert.equal(result.allPassed,false);assert.equal(transfers,0);assert.equal(f.state().created,false);assert.equal(f.state().cancelled,false);
+});
