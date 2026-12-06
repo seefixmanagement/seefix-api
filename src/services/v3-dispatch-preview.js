@@ -2,7 +2,7 @@ import { recommendDispatch } from "./v3-dispatch-matcher.js";
 import { ApiError } from "../errors.js";
 
 // Read current database evidence, not caller/LLM assertions. All callers use a
-// consistent transaction snapshot; this is advisory and does not reserve capacity.
+// transaction; this is advisory and does not reserve capacity.
 export async function dispatchPreview(client,id) {
   const order = (await client.query(`SELECT w.*, rv."Status" AS "ReviewStatus",rv."Decision" AS "ReviewDecision",
     CASE WHEN rv."FinalUrgency" IN ('Low','Medium') AND r."AiNeedsReview" IS FALSE
@@ -23,11 +23,11 @@ export async function dispatchPreview(client,id) {
   if(!order) throw new ApiError(404,"Work Order was not found.","WORK_ORDER_NOT_FOUND");
   const ready=(await client.query(`SELECT d.* FROM dbo."V3DispatchReadiness" d
     JOIN dbo."Users" u ON u."Id"=d."VerifiedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
-    WHERE d."WorkOrderId"=$1`,[id])).rows[0];
+    WHERE d."WorkOrderId"=$1 AND EXISTS (SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"=d."WorkOrderId" AND w."UpdatedAt"=d."WorkOrderUpdatedAt")`,[id])).rows[0];
   const external=(await client.query(`SELECT e.*,u."Role" AS "CoordinatorRole",u."IsActive" AS "CoordinatorActive"
     FROM dbo."V3ExternalCoordination" e JOIN dbo."Users" u ON u."Id"=e."CoordinatorUserId"
     JOIN dbo."Users" v ON v."Id"=e."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
-    WHERE e."WorkOrderId"=$1`,[id])).rows[0];
+    WHERE e."WorkOrderId"=$1 AND EXISTS (SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"=e."WorkOrderId" AND w."UpdatedAt"=e."WorkOrderUpdatedAt")`,[id])).rows[0];
   const requirements=(await client.query(`SELECT m."SkillId",m."MinimumProficiencyLevel",m."IsRequired",m."IsLeadSkill",s."IsActive" AS "SkillActive"
     FROM dbo."MaintenanceRequestSkills" m LEFT JOIN dbo."Skills" s ON s."Id"=m."SkillId"
     WHERE m."MaintenanceRequestId"=$1`,[order.MaintenanceRequestId])).rows;
