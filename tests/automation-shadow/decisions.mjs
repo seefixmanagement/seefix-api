@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 if(process.env.PGDATABASE!=="seefix_shadow_test"||process.env.PGHOST!=="localhost")throw Error("Not a disposable database");
-process.env.DATABASE_URL="postgresql://test:fixture-only@localhost:5432/seefix_shadow_test";process.env.DATABASE_SSLMODE="disable";process.env.IMAGE_DETECTOR_VERSION="fixture-decision-v1";
+process.env.DATABASE_URL="postgresql://test:fixture-only@localhost:5432/seefix_shadow_test";process.env.DATABASE_SSLMODE="disable";
 const {query,pool,withTransaction}=await import("../../src/database.js");
 const {executeWorkflowJob,SYSTEM_ACTOR}=await import("../../src/services/automation-workflow-execution.js");
 const {createCapability,activePolicy}=await import("../../src/services/automation-policy-governance.js");
@@ -22,7 +22,7 @@ async function image(purpose,id,hash,at=null){
  const asset=randomUUID(),publicId="fixture/"+asset;
  if(purpose==="report-image")await query('INSERT INTO dbo."ReportImages" ("ReportId","CloudinaryAssetId","PublicId","Version") VALUES ($1,$2,$3,1)',[id,asset,publicId]);
  else await query('INSERT INTO dbo."WorkOrderImages" ("WorkOrderId","ImageType","CloudinaryAssetId","PublicId","Version","CreatedAt") VALUES ($1,\'COMPLETION\',$2,$3,1,$4)',[id,asset,publicId,at]);
- await query(`INSERT INTO dbo."ImageAuthenticityChecks" ("UserId","Purpose","AssetId","PublicId","AssetVersion","Sha256","ProviderVersion","Status","EntityId","BoundAt") VALUES ($1,$2,$3,$4,1,$5,'fixture-decision-v1','PASS',$6,now())`,[reporter,purpose,asset,publicId,hash,id]);
+ await query(`INSERT INTO dbo."ImageAuthenticityChecks" ("UserId","Purpose","AssetId","PublicId","AssetVersion","Sha256","ProviderVersion","Status","EntityId","BoundAt") VALUES ($1,$2,$3,$4,1,$5,'deepai-upload-query-v1','PASS',$6,now())`,[reporter,purpose,asset,publicId,hash,id]);
 }
 async function report({route=null,location=randomUUID(),status="PENDING_REVIEW",risk=false,screened=true}={}){
  const id=randomUUID(),requestId=route?randomUUID():null;

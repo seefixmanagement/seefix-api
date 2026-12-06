@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { ApiError } from "../errors.js";
 import { query } from "../database.js";
 import { config } from "../config.js";
@@ -11,13 +12,19 @@ export function authenticityEnforced(env=process.env){
  if(!["off","enforce"].includes(mode))throw new ApiError(503,"Invalid image screening configuration.","IMAGE_SCREENING_UNAVAILABLE");
  return mode==="enforce";
 }
+// Adapter revision, NOT a claimed DeepAI model release. Old custom-provider PASS records are not current evidence.
+export const DEEPAI_SCREENING_VERSION="deepai-upload-query-v1";
+export const DEEPAI_UPLOAD="https://api.deepai.org/ai-image-detector-upload";
+export const DEEPAI_QUERY="https://api.deepai.org/ai-image-detector-query";
+const DEEPAI_TIMEOUT_MS=30000;
+const POLL_MS=1000;
+let retryAt=0;
 export function detectorSettings(env=process.env){
  if(!authenticityEnforced(env))return null;
- let url;
- try{url=new URL(env.IMAGE_DETECTOR_URL);}catch{throw new ApiError(503,"Image screening is not configured.","IMAGE_SCREENING_UNAVAILABLE");}
- const key=env.IMAGE_DETECTOR_KEY,version=env.IMAGE_DETECTOR_VERSION,timeout=Number(env.IMAGE_DETECTOR_TIMEOUT_MS||10000);
- if(url.protocol!=="https:"||url.username||url.password||url.hash||url.search||typeof key!=="string"||key.length<16||typeof version!=="string"||!version.trim()||version.length>150||!Number.isInteger(timeout)||timeout<1000||timeout>20000)throw new ApiError(503,"Image screening is not configured.","IMAGE_SCREENING_UNAVAILABLE");
- return {url:url.toString(),key,version,timeout};
+ if(env.DEEPAI_IMAGE_SCREENING_APPROVED!=="true")throw new ApiError(503,"DeepAI screening is not approved/configured.","IMAGE_SCREENING_UNAVAILABLE");
+ const key=env.DEEPAI_API_KEY??"";
+ if(typeof key!=="string"||key.length>512||/[\r\n]/.test(key))throw new ApiError(503,"Invalid DeepAI configuration.","IMAGE_SCREENING_UNAVAILABLE");
+ return {key,version:DEEPAI_SCREENING_VERSION,timeout:DEEPAI_TIMEOUT_MS};
 }
 async function readBounded(response,max){
  if(!response.ok||!response.body)throw Error("Invalid response");
@@ -33,16 +40,51 @@ function imageMime(bytes){
  if(bytes.length>=12&&bytes.toString("ascii",0,4)==="RIFF"&&bytes.toString("ascii",8,12)==="WEBP")return "image/webp";
  throw new ApiError(415,"Image bytes are not a supported JPEG, PNG or WebP.","UNSUPPORTED_IMAGE_TYPE");
 }
-export async function detectImage(bytes,settings,{fetcher=fetch,signal}={}){
+const obj=v=>v!==null&&typeof v==="object"&&!Array.isArray(v)?v:{};
+const percent=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=100?v:null;
+export function interpretDeepAI(body){
+ const response=obj(body),details=obj(response.result_details),status=String(response.status??"").toLowerCase();
+ if(details.is_valid===false)return {status:"INCONCLUSIVE",score:null};
+ if(["pending","analyzing","queued","processing","running"].includes(status))return null;
+ if(status!=="done")return {status:"UNAVAILABLE",score:null};
+ const label=typeof details.final_result==="string"?details.final_result.trim().toLowerCase().replace(/[_-]/g," ").replace(/\s+/g," "):"";
+ const ai=percent(response.result),confidence=percent(details.final_label_confidence),valid=details.is_valid===true&&!details.error_message;
+ return {status:valid&&label==="real"&&ai!==null&&confidence!==null?"PASS":valid&&["ai","ai generated","fake","synthetic","ai generated image"].includes(label)?"SUSPECTED_SYNTHETIC":"INCONCLUSIVE",score:ai===null?null:ai/100};
+}
+function retryTime(value){
+ const seconds=value==null||value===""?NaN:Number(value);
+ const time=Number.isFinite(seconds)?Date.now()+Math.max(0,seconds)*1000:Date.parse(value??"");
+ return Math.max(Date.now()+1000,Number.isFinite(time)?time:Date.now()+30000);
+}
+export async function detectImage(bytes,settings,{fetcher=fetch,signal,wait=(ms,s)=>sleep(ms,undefined,{signal:s})}={}){
  const digest=sha(bytes),mime=imageMime(bytes);
  if(bytes.length>LIMIT)throw new ApiError(413,"Image exceeds screening size limit.","FILE_TOO_LARGE");
- try{
-  const response=await fetcher(settings.url,{method:"POST",redirect:"error",signal:signal?AbortSignal.any([signal,AbortSignal.timeout(settings.timeout)]):AbortSignal.timeout(settings.timeout),headers:{"Authorization":"Bearer "+settings.key,"Content-Type":mime,"X-Image-SHA256":digest,"X-Detector-Version":settings.version},body:bytes});
+ const unavailable={sha256:digest,status:"UNAVAILABLE",score:null,version:DEEPAI_SCREENING_VERSION};
+ if(settings?.version!==DEEPAI_SCREENING_VERSION)return unavailable;
+ const active=signal?AbortSignal.any([signal,AbortSignal.timeout(settings.timeout)]):AbortSignal.timeout(settings.timeout);
+ async function request(url,body,json=false){
+  active.throwIfAborted();
+  if(Date.now()<retryAt)throw Error("DeepAI rate limited");
+  const response=await fetcher(url,{method:"POST",redirect:"error",signal:active,headers:{Accept:"application/json",...(json?{"Content-Type":"application/json"}:{}),...(settings.key?{"api-key":settings.key}:{})},body});
+  if(response.status===429){retryAt=Math.max(retryAt,retryTime(response.headers.get("Retry-After")));throw Error("DeepAI rate limited");}
   if(!String(response.headers.get("content-type")||"").toLowerCase().includes("application/json"))throw Error("Invalid provider response");
-  const data=JSON.parse((await readBounded(response,16384)).toString("utf8"));
-  if(data.sha256!==digest||data.version!==settings.version||!["PASS","SUSPECTED_SYNTHETIC","INCONCLUSIVE"].includes(data.status)||!(data.score==null||typeof data.score==="number"&&Number.isFinite(data.score)&&data.score>=0&&data.score<=1))throw Error("Invalid provider verdict");
-  return {sha256:digest,status:data.status,score:data.score??null,version:settings.version};
- }catch{return {sha256:digest,status:"UNAVAILABLE",score:null,version:settings.version};}
+  return obj(JSON.parse((await readBounded(response,16384)).toString("utf8")));
+ }
+ try{
+  const form=new FormData();
+  form.append("image",new Blob([bytes],{type:mime}),"evidence."+(mime==="image/png"?"png":mime==="image/webp"?"webp":"jpg"));
+  for(const flag of ["generate_preview","generate_analysis_details","generate_heatmap"])form.append(flag,"false");
+  const uploaded=await request(DEEPAI_UPLOAD,form),id=uploaded.id;
+  if(typeof id!=="string"||!id.trim()||id.length>256)throw Error("Missing DeepAI job ID");
+  while(!active.aborted){
+   const result=await request(DEEPAI_QUERY,JSON.stringify({id}),true);
+   if(result.id!==id)throw Error("Unexpected DeepAI job ID");
+   const verdict=interpretDeepAI(result);
+   if(verdict)return {...verdict,sha256:digest,version:DEEPAI_SCREENING_VERSION};
+   await wait(POLL_MS,active);
+  }
+ }catch{}
+ return unavailable;
 }
 // Only the versioned original from our configured Cloudinary account can be fetched.
 // No caller-supplied URL, transforms, redirects, or unversioned assets are accepted.
@@ -67,7 +109,7 @@ export async function screenUploads(user,purpose,resources,{env=process.env,fetc
   const r=resources[i];let bytes;
   try{
    deadline.throwIfAborted();
-   const response=await fetcher(urls[i],{method:"GET",redirect:"error",signal:AbortSignal.any([deadline,AbortSignal.timeout(settings.timeout)])});
+   const response=await fetcher(urls[i],{method:"GET",redirect:"error",signal:AbortSignal.any([deadline,AbortSignal.timeout(10000)])});
    bytes=await readBounded(response,LIMIT);
    if(bytes.length!==Number(r.bytes))throw Error("Original size mismatch");
   }catch{throw new ApiError(503,"Original image could not be verified. Retry or replace it.","IMAGE_SCREENING_UNAVAILABLE");}

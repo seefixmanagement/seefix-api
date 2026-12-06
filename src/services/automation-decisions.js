@@ -1,6 +1,7 @@
 import { ApiError } from "../errors.js";
 import { buildRoutingPlan,planningReason } from "./automation-routing-planning.js";
 import {scopeApproved} from "./automation-reusable-scope.js";
+import {DEEPAI_SCREENING_VERSION} from "./automation-image-authenticity.js";
 import {isTestApproval,isTestReport,testReportIdentity} from "./automation-test-scope.js";
 import {config} from "../config.js";
 import { evaluatePolicy,POLICY } from "./automation-policy.js";
@@ -68,7 +69,7 @@ async function knownDuplicate(c,r){
  UNION ALL SELECT 1 FROM dbo."Reports" t WHERE t."Id"<>$1 AND t."LocationId"=$2 AND t."AiCategory"=$3 AND t."Status" NOT IN ('RESOLVED','CANCELLED','NO_ACTION','DUPLICATE') LIMIT 1`,[r.Id,r.LocationId,r.AiCategory]);
  return match.rowCount>0;
 }
-export async function routingDecision(c,id,{lock=false,detectorVersion=process.env.IMAGE_DETECTOR_VERSION}={}){
+export async function routingDecision(c,id,{lock=false,detectorVersion=DEEPAI_SCREENING_VERSION}={}){
  const r=await reportSource(c,id,lock);
  if(!r||r.Status!=="PENDING_REVIEW"||r.AgentStatus!=="COMPLETED")return review("Report is no longer awaiting assessed routing.");
  const e=await currentRoutingEvidence(c,r),m=await draftFor(c,id,lock);
@@ -167,7 +168,7 @@ export function visualFacts(assessment,visualResult){
  if(m.visible_issue_improved&&!m.visible_issue_still_present&&m.visible_issue_no_longer_observed===true&&visualResult==="VISIBLE_IMPROVEMENT")return {visualResult:"RESOLVED",contradictions:false};
  return {visualResult:null,contradictions:true};
 }
-export async function completionDecision(c,id,{lock=false,detectorVersion=process.env.IMAGE_DETECTOR_VERSION}={}){
+export async function completionDecision(c,id,{lock=false,detectorVersion=DEEPAI_SCREENING_VERSION}={}){
  const w=await orderSource(c,id,lock);
  if(!w||w.Status!=="COMPLETION_SUBMITTED"||w.CompletionAgentStatus!=="COMPLETED")return review("Work order completion is not assessed or no longer pending.");
  const r=(await c.query(`SELECT * FROM dbo."Reports" WHERE "Id"=$1 ${lock?"FOR SHARE":""}`,[w.ReportId])).rows[0];
@@ -200,7 +201,7 @@ export async function completionDecision(c,id,{lock=false,detectorVersion=proces
  const decision=evaluatePolicy("COMPLETION",facts);
  return {...decision,sourceRevision:w.SourceRevision,policy:p,signoff};
 }
-export async function executeDecision(c,{job,actorId,control,detectorVersion=process.env.IMAGE_DETECTOR_VERSION}){
+export async function executeDecision(c,{job,actorId,control,detectorVersion=DEEPAI_SCREENING_VERSION}){
  const routing=job.TaskType==="ROUTING";
  const proposal=routing?await routingDecision(c,job.EntityId,{lock:true,detectorVersion}):await completionDecision(c,job.EntityId,{lock:true,detectorVersion});
  const allowed=routing?["INTERNAL","PROCUREMENT","NO_ACTION","DUPLICATE"]:["COMPLETE","REWORK"];

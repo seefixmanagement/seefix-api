@@ -63,7 +63,7 @@ async function main(){
  if(!manifest||!output||!envPath||flag!=="--approved-image-transfer"||extra.length)throw Error("Usage: node scripts/detector-acceptance.js MANIFEST.json OUTPUT.json APPROVED_PROVIDER.env --approved-image-transfer");
  const env=dotenv.parse(await fs.readFile(envPath));
  const settings=detectorSettings(env);
- if(!settings)throw Error("Use a separate approved-provider environment with screening enabled for this benchmark; do not change production settings.");
+ if(!settings)throw Error("Use an approved local DeepAI configuration with screening enabled for this benchmark; do not change deployment settings.");
  const cases=validateDetectorManifest(JSON.parse(await fs.readFile(manifest,"utf8")));
  const report=await benchmarkDetector({cases,folder:path.dirname(path.resolve(manifest)),settings});
  await fs.writeFile(output,JSON.stringify(report,null,2),{flag:"wx"});
