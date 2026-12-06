@@ -17,8 +17,11 @@ const migrations = [
   "2026-12-06-v3-internal-dispatch.sql",
   "2026-12-06-v3-external-dispatch.sql",
   "2026-12-06-v3-image-authenticity.sql",
+  "2026-12-06-v3-policy-governance.sql",
 ];
 const base = {
+  DamageCategories:"Id Name IsActive DefaultRequiredService DefaultRequiredCapability",
+  CategorySkillRequirements:"CategoryId SkillId MinimumProficiencyLevel IsRequired IsLeadSkill",
   Reports: "Id ReportNo Status AgentStatus ScopeDecision CreatedAt AiNeedsReview AiRecommendedUrgency AiCategory AgentAttemptCount RiskImmediateDanger RiskElectricalExposure RiskFireOrSmokeIndicator RiskStructuralInstabilityIndicator RiskActiveFlooding RiskBlockedAccessOrExit RiskPublicAccessExposure",
   MaintenanceRequests: "Id ReportId Status",
   WorkOrders: "Id WorkOrderNo ReportId CreatedAt Status ExecutionType RouteType ProcurementOutcomeId ResponsibleLeadUserId ResponsibleLeadName CompletionAgentStatus CompletionVisualResult CompletionAgentAttemptCount MaintenanceReviewId MaintenanceRequestId UpdatedAt PlannedStartAt PlannedLaborHours PlannedCrewSize",
@@ -32,6 +35,8 @@ const base = {
   v_ReportPriorityLive: "Id LivePriorityScore",
 };
 const added = {
+  V3PolicyApprovals: "Id Version RulesSnapshot ApprovalReference ApprovedBy ApprovedAt ExpiresAt Active ActivatedAt RevokedAt RevokedBy",
+  V3CapabilityPolicies: "Id PolicyApprovalId CategoryId DefectCode RequiredService RequiredCapability Route ScopeReference ScopeConditions SkillsSnapshot ApprovedBy ApprovedAt RevokedAt RevokedBy",
   V3ImageChecks: "Id UserId Purpose AssetId PublicId AssetVersion Sha256 ProviderVersion Status Score EntityId CheckedAt BoundAt",
   V3ExternalDispatches: "Id WorkOrderId ProcurementOutcomeId JobId CoordinatorUserId AssignedAt DeliveryChannel Status DeliveryReference DeliveredBy DeliveredAt AcknowledgmentReference AcknowledgedBy AcknowledgedAt",
   V3AutomationControl: "ExternalDispatchEnabled Id Mode InternalDispatchEnabled ApprovalReference ApprovedBy ExpiresAt Revision UpdatedAt",
