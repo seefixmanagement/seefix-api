@@ -57,7 +57,7 @@ export function signUpload(user, purpose, { credentials = defaultCredentials(), 
     timestamp,
     folder: p.folder(),
     tags: [PENDING_TAG, ownerTag(user.id), purposeTag(purpose)].join(","),
-    ...(p.formats ? { allowed_formats: p.formats.join(",") } : {}),
+    ...(p.formats ? { allowed_formats: p.formats.join(","), overwrite: false } : {}),
   };
   return {
     uploadUrl: `https://api.cloudinary.com/v1_1/${credentials.cloudName}/${p.resourceType}/upload`,
