@@ -17,3 +17,5 @@ The API fetches only the configured Cloudinary account's versioned original, com
 ## Release gate
 
 Run the mock HTTP and disposable PostgreSQL regression, then validate the real provider on representative genuine, edited and generated campus evidence. Verify Cloudinary original/version behavior, provider latency across a full photo batch, Vercel time limits, outage behavior, privacy approval and false positives/negatives. No model accuracy or production readiness is established by mock tests. Configure and enable during the consolidated owner cutover only.
+
+Server screening now uses at most three concurrent images per wave and a 40-second network screening budget, below the configured 60-second API execution limit (other request/DB work also consumes time). Declared byte digest mismatch is rejected before provider transfer. Later waves do not start after rejection; no automatic provider retry. Provider quotas and actual end-to-end latency still require approved real-provider acceptance.

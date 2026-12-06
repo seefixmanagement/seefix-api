@@ -3,6 +3,8 @@ import { ApiError } from "../errors.js";
 import { query } from "../database.js";
 import { config } from "../config.js";
 const LIMIT=10*1024*1024;
+const BATCH_BUDGET_MS=40000;
+const BATCH_CONCURRENCY=3;
 const sha=bytes=>createHash("sha256").update(bytes).digest("hex");
 export function authenticityEnforced(env=process.env){
  const mode=env.IMAGE_AUTHENTICITY_ENABLED??"off";
@@ -31,11 +33,11 @@ function imageMime(bytes){
  if(bytes.length>=12&&bytes.toString("ascii",0,4)==="RIFF"&&bytes.toString("ascii",8,12)==="WEBP")return "image/webp";
  throw new ApiError(415,"Image bytes are not a supported JPEG, PNG or WebP.","UNSUPPORTED_IMAGE_TYPE");
 }
-export async function detectImage(bytes,settings,{fetcher=fetch}={}){
+export async function detectImage(bytes,settings,{fetcher=fetch,signal}={}){
  const digest=sha(bytes),mime=imageMime(bytes);
  if(bytes.length>LIMIT)throw new ApiError(413,"Image exceeds screening size limit.","FILE_TOO_LARGE");
  try{
-  const response=await fetcher(settings.url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(settings.timeout),headers:{"Authorization":"Bearer "+settings.key,"Content-Type":mime,"X-Image-SHA256":digest,"X-Detector-Version":settings.version},body:bytes});
+  const response=await fetcher(settings.url,{method:"POST",redirect:"error",signal:signal?AbortSignal.any([signal,AbortSignal.timeout(settings.timeout)]):AbortSignal.timeout(settings.timeout),headers:{"Authorization":"Bearer "+settings.key,"Content-Type":mime,"X-Image-SHA256":digest,"X-Detector-Version":settings.version},body:bytes});
   if(!String(response.headers.get("content-type")||"").toLowerCase().includes("application/json"))throw Error("Invalid provider response");
   const data=JSON.parse((await readBounded(response,16384)).toString("utf8"));
   if(data.sha256!==digest||data.version!==settings.version||!["PASS","SUSPECTED_SYNTHETIC","INCONCLUSIVE"].includes(data.status)||!(data.score==null||typeof data.score==="number"&&Number.isFinite(data.score)&&data.score>=0&&data.score<=1))throw Error("Invalid provider verdict");
@@ -56,13 +58,33 @@ export async function screenUploads(user,purpose,resources,{env=process.env,fetc
  if(!settings)return [];
  if(!["report-image","completion-image"].includes(purpose)||!Array.isArray(resources)||resources.length<1||resources.length>5)throw new ApiError(400,"Valid image evidence batch required.","VALIDATION_ERROR");
  if(declaredDigests&&(!Array.isArray(declaredDigests)||declaredDigests.length!==resources.length||declaredDigests.some(d=>typeof d!=="string"||!/^[0-9a-f]{64}$/.test(d))))throw new ApiError(400,"Invalid image digest list.","VALIDATION_ERROR");
+ // Validate every reference before any external transfer.
+ const urls=resources.map(r=>originalImageUrl(r,cloudName));
+ const deadline=AbortSignal.timeout(BATCH_BUDGET_MS);
+ const unavailable=()=>new ApiError(503,"Image screening unavailable. Retry later.","IMAGE_SCREENING_UNAVAILABLE");
  const checks=[];
- for(let i=0;i<resources.length;i++){
+ async function screen(i){
   const r=resources[i];let bytes;
-  try{const response=await fetcher(originalImageUrl(r,cloudName),{method:"GET",redirect:"error",signal:AbortSignal.timeout(settings.timeout)});bytes=await readBounded(response,LIMIT);if(bytes.length!==Number(r.bytes))throw Error("Original size mismatch");}
-  catch{throw new ApiError(503,"Original image could not be verified. Retry or replace it.","IMAGE_SCREENING_UNAVAILABLE");}
-  const result=await detectImage(bytes,settings,{fetcher});
-  if(declaredDigests&&result.sha256!==declaredDigests[i])throw new ApiError(409,"Uploaded original differs from the submitted image digest.","IMAGE_DIGEST_MISMATCH");
+  try{
+   deadline.throwIfAborted();
+   const response=await fetcher(urls[i],{method:"GET",redirect:"error",signal:AbortSignal.any([deadline,AbortSignal.timeout(settings.timeout)])});
+   bytes=await readBounded(response,LIMIT);
+   if(bytes.length!==Number(r.bytes))throw Error("Original size mismatch");
+  }catch{throw new ApiError(503,"Original image could not be verified. Retry or replace it.","IMAGE_SCREENING_UNAVAILABLE");}
+  if(declaredDigests&&sha(bytes)!==declaredDigests[i])throw new ApiError(409,"Uploaded original differs from the submitted image digest.","IMAGE_DIGEST_MISMATCH");
+  deadline.throwIfAborted();
+  return detectImage(bytes,settings,{fetcher,signal:deadline});
+ }
+ for(let offset=0;offset<resources.length;offset+=BATCH_CONCURRENCY){
+  if(deadline.aborted)throw unavailable();
+  const indices=Array.from({length:Math.min(BATCH_CONCURRENCY,resources.length-offset)},(_,i)=>offset+i);
+  const outcomes=await Promise.allSettled(indices.map(screen));
+  // Preserve original ordering and persist verdicts before allowing a bind.
+  // No later wave starts after a rejection; never automatically retry a provider.
+  for(let j=0;j<indices.length;j++){
+   const r=resources[indices[j]],outcome=outcomes[j];
+   if(outcome.status==="rejected")throw outcome.reason instanceof ApiError?outcome.reason:unavailable();
+   const result=outcome.value;
   const row=(await q(`INSERT INTO dbo."ImageAuthenticityChecks" ("UserId","Purpose","AssetId","PublicId","AssetVersion","Sha256","ProviderVersion","Status","Score") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING "Id"`,[user.id,purpose,r.asset_id,r.public_id,Number(r.version),result.sha256,result.version,result.status,result.score])).rows[0];
   if(!row?.Id)throw new ApiError(503,"Screening evidence could not be persisted.","IMAGE_SCREENING_UNAVAILABLE");
   if(result.status!=="PASS"){
@@ -71,7 +93,9 @@ export async function screenUploads(user,purpose,resources,{env=process.env,fetc
    throw new ApiError(422,"Image screening inconclusive. Replace the image or seek review.","IMAGE_SCREENING_INCONCLUSIVE");
   }
   checks.push({id:row.Id,assetId:r.asset_id,publicId:r.public_id,version:Number(r.version),sha256:result.sha256,providerVersion:result.version});
+  }
  }
+ if(deadline.aborted)throw unavailable();
  return checks;
 }
 export async function bindImageChecks(c,user,purpose,entityId,resources,checks,{env=process.env}={}){
