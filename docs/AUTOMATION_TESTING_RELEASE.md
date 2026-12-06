@@ -69,3 +69,13 @@ node scripts/detector-acceptance.js .\\detector-cases.json .\\detector-results.j
 This sends only approved original image bytes to the configured HTTPS detector, measures agreement, false passes, denied genuine cases, outages and p50/p95 request latency, and writes a new local output. An outage or failed strict gate is never a PASS. It does not enable production screening, change the database or authorize automation. The API binds current provider version and exact screened SHA-256 transactionally to completion/report evidence.
 
 For the final owner session, collect the Rust benchmark report (representative critical and routine single/multi-photo cases), approved detector report, independently reviewed historical replay results, populated isolated schema rehearsal, and actual browser/device-to-completion smoke results. Review the actual institutional policy and qualifications/readiness records. Do not activate production autonomous execution until these separate gates pass and the owner explicitly authorizes the permitted paths. No release percentage substitutes for these records.
+
+### Read-only operational inventory
+
+After deploying once, run this against the exact intended Neon database with your local API environment. It checks the schema, every autonomous-path flag, exact active approved matrix, aggregate capability/completion policies, current qualification and availability counts, revision-bound readiness, recent lane heartbeats and actual seven-day report-creation-to-safety-escalation age percentiles. It prints no credentials, user identities or approval text and uses a read-only transaction. A local detector configuration is not proof of Vercel configuration or provider accuracy.
+
+```powershell
+node scripts/verify-release-readiness.js .env HOST/DATABASE .\\release-readiness.json
+```
+
+No inventory result authorizes activation. Review the outputs alongside the independently labeled image, Ollama, historical replay and actual device/browser acceptance evidence. Empty samples are not a measured latency result.
