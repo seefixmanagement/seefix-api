@@ -88,6 +88,22 @@ async function getAutoRoutingSettings(client) {
   };
 }
 
+// V3 shadow observations are explicitly non-authoritative and never execute actions.
+router.get("/automation/shadow", MAINTENANCE_ANY, async (_req, res, next) => {
+  try {
+    res.set("Cache-Control", "no-store");
+    const schema = await query(`SELECT to_regclass('dbo."V3ShadowDecisions"') IS NOT NULL AS ready`);
+    if (!schema.rows[0]?.ready) return res.json({ available: false, mode: "SHADOW", items: [] });
+    const recent = await query(`SELECT "Id"::text AS id, "EntityId" AS "entityId", "ReferenceNo" AS "referenceNo",
+      "Phase" AS phase, "PolicyVersion" AS "policyVersion", "Action" AS action,
+      "RuleIds" AS "ruleIds", "Reason" AS reason, "Priority" AS priority, "CreatedAt" AS "createdAt"
+      FROM "dbo"."V3ShadowDecisions" ORDER BY "CreatedAt" DESC, "Id" DESC LIMIT 25`);
+    return res.json({ available: true, mode: "SHADOW", items: recent.rows });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get(
   "/action-center",
   MAINTENANCE_ANY,
