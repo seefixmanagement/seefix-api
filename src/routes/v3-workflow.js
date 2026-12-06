@@ -3,6 +3,7 @@ import { Router } from "express";
 import { query,withTransaction } from "../database.js";
 import { ApiError } from "../errors.js";
 import { requireAuth,requireRoles } from "../middleware/auth.js";
+import { activePolicy } from "../services/v3-policy-governance.js";
 import { executeWorkflowJob } from "../services/v3-workflow-execution.js";
 const router=Router();
 const digest=v=>createHash("sha256").update(v).digest();
@@ -34,6 +35,7 @@ router.put("/control",async(req,res,next)=>{try{
  }
  const control=await withTransaction(req.user.id,async c=>{
   await c.query("SELECT pg_advisory_xact_lock(83731006)");
+  if(enabled){const policy=await activePolicy(c);if(!policy||policy.ApprovalReference!==reference||expiry.getTime()>new Date(policy.ExpiresAt).getTime())throw new ApiError(409,"Activate the exact approved matrix and use its reference and expiry.","V3_POLICY_NOT_APPROVED");}
   const previous=(await c.query('SELECT * FROM dbo."V3AutomationControl" WHERE "Id"=1 FOR UPDATE')).rows[0];
   const current=(await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"=$1,"InternalDispatchEnabled"=$2,"ExternalDispatchEnabled"=$6,"ApprovalReference"=$3,
    "ApprovedBy"=$4,"ExpiresAt"=$5,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1 RETURNING *`,[mode,b.internalDispatchEnabled,reference,enabled?req.user.id:null,expiry,external])).rows[0];
