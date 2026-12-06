@@ -23,7 +23,9 @@ router.get("/control",async(_req,res,next)=>{try{
 router.put("/control",async(req,res,next)=>{try{
  const b=req.body??{},mode=b.mode;
  if(!["MANUAL","SHADOW","ASSISTED","AUTONOMOUS"].includes(mode)||typeof b.internalDispatchEnabled!=="boolean")throw new ApiError(400,"Explicit mode and dispatch setting required.","VALIDATION_ERROR");
- const enabled=b.internalDispatchEnabled;
+ const external=b.externalDispatchEnabled??false;
+ if(typeof external!=="boolean")throw new ApiError(400,"Explicit external dispatch setting required.","VALIDATION_ERROR");
+ const enabled=b.internalDispatchEnabled||external;
  let reference=null,expiry=null;
  if(enabled){
   reference=typeof b.approvalReference==="string"?b.approvalReference.trim():"";
@@ -33,8 +35,8 @@ router.put("/control",async(req,res,next)=>{try{
  const control=await withTransaction(req.user.id,async c=>{
   await c.query("SELECT pg_advisory_xact_lock(83731006)");
   const previous=(await c.query('SELECT * FROM dbo."V3AutomationControl" WHERE "Id"=1 FOR UPDATE')).rows[0];
-  const current=(await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"=$1,"InternalDispatchEnabled"=$2,"ApprovalReference"=$3,
-   "ApprovedBy"=$4,"ExpiresAt"=$5,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1 RETURNING *`,[mode,enabled,reference,enabled?req.user.id:null,expiry])).rows[0];
+  const current=(await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"=$1,"InternalDispatchEnabled"=$2,"ExternalDispatchEnabled"=$6,"ApprovalReference"=$3,
+   "ApprovedBy"=$4,"ExpiresAt"=$5,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1 RETURNING *`,[mode,b.internalDispatchEnabled,reference,enabled?req.user.id:null,expiry,external])).rows[0];
   await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","OldData","NewData") VALUES ($1,'USER','V3_AUTOMATION_CONTROL','AUTOMATION',$2::jsonb,$3::jsonb)`,[req.user.id,JSON.stringify(previous),JSON.stringify(current)]);
   return current;
  });res.json({control,machineExecutionAvailable:executionEnabled()});
