@@ -21,7 +21,7 @@ const record=(user,step,reference)=>withTransaction(user.id,c=>recordExternalDel
 try{
  // Reset the external fixture only: earlier reservation test used its lead for a conflict check.
  await query(`UPDATE dbo."WorkOrders" SET "ResponsibleLeadUserId"=NULL,"PlannedStartAt"=now()+interval '1 hour',"UpdatedAt"=clock_timestamp() WHERE "Id"=$1`,[id]);
- await query(`UPDATE dbo."V3AutomationControl" SET "Mode"='AUTONOMOUS',"InternalDispatchEnabled"=false,"ExternalDispatchEnabled"=true,"ApprovedBy"=$1,"ApprovalReference"='fixture external policy',"ExpiresAt"=now()+interval '1 day',"Revision"="Revision"+1 WHERE "Id"=1`,[sup]);
+ await query(`UPDATE dbo."V3AutomationControl" SET "Mode"='AUTONOMOUS',"InternalDispatchEnabled"=false,"ExternalDispatchEnabled"=true,"ApprovedBy"=$1,"ApprovalReference"='Fixture institutional policy DP-001',"ExpiresAt"=now()+interval '1 day',"Revision"="Revision"+1 WHERE "Id"=1`,[sup]);
  await query(`INSERT INTO dbo."V3DispatchReadiness" ("WorkOrderId","WorkOrderUpdatedAt","MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady","EvidenceReference","VerifiedBy","ExpiresAt") SELECT "Id","UpdatedAt",true,true,true,true,'fixture',$2,now()+interval '1 day' FROM dbo."WorkOrders" WHERE "Id"=$1`,[id,sup]);
  const pending=await claim();
  assert.equal((await executeWorkflowJob(pending)).status,"WAITING_DEPENDENCY");
