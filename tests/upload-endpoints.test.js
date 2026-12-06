@@ -7,6 +7,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 
 Object.assign(process.env, {
   DATABASE_URL: "postgresql://u@db.invalid/seefixdb",
@@ -15,6 +16,7 @@ Object.assign(process.env, {
   CLOUDINARY_API_KEY: "key",
   CLOUDINARY_API_SECRET: "secret",
   OUTBOX_DISPATCHER: "off",
+  V3_IMAGE_AUTHENTICITY: "off",
 });
 const { app } = await import("../src/app.js");
 const { pool } = await import("../src/database.js");
@@ -71,6 +73,7 @@ async function run(sql, params = [], tx = null) {
     tx.pending.push(...params.filter(isAssetId));
     return { rows: [{ Id: "doc-row" }], rowCount: 1 };
   }
+  if(sql.includes('INSERT INTO dbo."V3ImageChecks"'))return {rows:[{Id:"1"}],rowCount:1};
   if (/^\s*(INSERT|UPDATE)/.test(sql)) {
     return {
       rows: [{ id: "r1", reportNo: "RPT-1", status: "SUBMITTED", createdAt: new Date(), Id: WORK_ORDER, WorkOrderNo: "WO-1", ReportId: "r1", CompletionSubmittedAt: new Date() }],
@@ -90,7 +93,7 @@ pool.connect = async () => {
 const resources = new Map();
 function directUpload(publicId, user, purpose, resourceType = "image") {
   resources.set(publicId, {
-    public_id: publicId, resource_type: resourceType, format: resourceType === "image" ? "jpg" : undefined, bytes: 1000,
+    public_id: publicId, resource_type: resourceType, format: resourceType === "image" ? "jpg" : undefined, bytes: 3, version:123, asset_id:"asset:"+publicId,
     secure_url: `https://res.cloudinary.com/demo/${publicId}`, tags: [PENDING_TAG, ownerTag(user.id), purposeTag(purpose)],
   });
   return publicId;
@@ -101,9 +104,9 @@ cloudinary.api.resource = async (publicId) => {
 };
 let legacySeq = 0;
 cloudinary.uploader.upload_stream = (options, callback) => ({
-  end() {
+  end(buffer) {
     legacySeq += 1;
-    callback(null, { public_id: `seefix/legacy/${legacySeq}`, secure_url: "https://res.cloudinary.com/demo/legacy", resource_type: options.resource_type === "auto" ? "raw" : "image", bytes: 4 });
+    callback(null, { public_id: `seefix/legacy/${legacySeq}`, secure_url: "https://res.cloudinary.com/demo/legacy", resource_type: options.resource_type === "auto" ? "raw" : "image", bytes: buffer.length, asset_id:"legacy:"+legacySeq, version:123, format:"jpg" });
   },
 });
 cloudinary.uploader.destroy = async () => ({ result: "ok" });
@@ -189,4 +192,36 @@ test("concurrent requests attaching one upload to different record types: exactl
   const outcomes = [report.status === 201, completion.status === 200];
   assert.equal(outcomes.filter(Boolean).length, 1, `statuses ${report.status}/${completion.status}`);
   assert.ok([report.status, completion.status].includes(409));
+});
+
+test("server authenticity gate rejects both upload paths and ignores client claims; valid provider evidence binds in transaction",async()=>{
+ const oldFetch=globalThis.fetch, original=Buffer.from([255,216,255]),digest=createHash("sha256").update(original).digest("hex");
+ Object.assign(process.env,{V3_IMAGE_AUTHENTICITY:"enforce",V3_IMAGE_DETECTOR_URL:"https://detector.example.invalid/check",V3_IMAGE_DETECTOR_KEY:"fixture-key-not-production",V3_IMAGE_DETECTOR_VERSION:"fixture-v1"});
+ let verdict="SUSPECTED_SYNTHETIC",wrongDigest=false;
+ globalThis.fetch=async(url,options)=>{
+  if(String(url).startsWith("https://res.cloudinary.com/demo/image/upload/v123/"))return new Response(original);
+  if(url==="https://detector.example.invalid/check")return Response.json({sha256:wrongDigest?"0".repeat(64):digest,version:"fixture-v1",status:verdict,score:0.5});
+  return oldFetch(url,options);
+ };
+ try{
+  const report=directUpload("seefix/reports/screen-rejected",USERS.reporter,"report-image");
+  const completion=directUpload("seefix/work-orders/screen-rejected",USERS.worker,"completion-image");
+  const workPath="/api/work-orders/"+WORK_ORDER+"/completion";
+  const a=await postJson("/api/reports",USERS.reporter,{imagePublicIds:[report],authenticityPassed:true,description:"screening test"});
+  assert.equal(a.status,422,await a.clone().text());assert.equal((await a.json()).error.code,"IMAGE_SUSPECTED_SYNTHETIC");
+  const b=await postJson(workPath,USERS.worker,{imagePublicIds:[completion],authenticityPassed:true,repairNotes:"screening test"});
+  assert.equal(b.status,422,await b.clone().text());assert.ok(!db.attached.has(report)&&!db.attached.has(completion));
+  assert.equal((await postForm("/api/reports",USERS.reporter,[["images",jpeg(),"a.jpg"],["description","screen rejected"]])).status,422);
+  assert.equal((await postForm(workPath,USERS.worker,[["images",jpeg(),"a.jpg"],["repairNotes","screen rejected"]])).status,422);
+  verdict="PASS";wrongDigest=true;
+  const unavailable=await postJson("/api/reports",USERS.reporter,{imagePublicIds:[report],description:"digest mismatch"});
+  assert.equal(unavailable.status,503);assert.ok(!db.attached.has(report));
+  wrongDigest=false;
+  const accepted=await postJson("/api/reports",USERS.reporter,{imagePublicIds:[report],description:"screen accepted"});
+  assert.equal(accepted.status,201,await accepted.clone().text());
+  const done=await postJson(workPath,USERS.worker,{imagePublicIds:[completion],repairNotes:"screen accepted"});
+  assert.equal(done.status,200,await done.clone().text());
+  assert.ok(db.attached.has(report)&&db.attached.has(completion));
+  assert.ok(db.log.some(x=>x.includes('UPDATE dbo."V3ImageChecks" SET "EntityId"')));
+ }finally{globalThis.fetch=oldFetch;process.env.V3_IMAGE_AUTHENTICITY="off";}
 });
