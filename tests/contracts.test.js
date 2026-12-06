@@ -150,12 +150,12 @@ test(
   "Work Orders use assignment dispatch instead of a second confirmation gate",
   () => {
     assert.match(
-      work,
+      read("src/services/work-order-assignment.js"),
       /PENDING_ASSIGNMENT/,
     );
 
     assert.match(
-      work,
+      read("src/services/work-order-assignment.js"),
       /WorkOrderAssignments/,
     );
 
