@@ -53,3 +53,19 @@ node scripts/automation-policy-replay.js .\\reviewed-cases.json --require-agreem
 ```
 
 The report separates labeled from unlabeled cases, agreement/disagreement by phase, and every non-executable decision. Strict mode returns nonzero for empty, unlabeled or disagreeing cases. This measures agreement with supplied labels, not safety certification or institutional approval; a reviewer must inspect disagreements and label provenance before release.
+
+## Consolidated release regression and operational acceptance
+
+The API cross-component release regression builds pinned Rust, Mobile Reporter and Web Admin sources, exercises the actual Rust loopback process through the API client (with a deliberately unavailable DB and a local Ollama model-tag fixture), and runs both client test/build suites. The separate Automation PostgreSQL CI exercises real API and Worker code on disposable data. These are complementary checks; they are not a live full browser/device business-flow test.
+
+The Rust scheduler now prefers fast report requests over background inference and admits a background request after at most three priority admissions while both lanes wait. It does not preempt a running model call or change the urgency assigned by assessment. Review logs for `lane=REPORT` / `lane=BACKGROUND` and `queue_wait_ms`. The independent opt-in safety lane is not enabled by this change. Real safety latency and priority behavior under load must still be measured.
+
+For approved provider testing only, create a separate local provider environment and a manifest array of `{id, image, expectedStatus, approvedForTransfer:true}`. Use independently labeled genuine, synthetic and ambiguous cases, with relative paths inside the manifest directory. Do not put private images, labels, credentials or outputs into Git. Run once with explicit authorization:
+
+```powershell
+node scripts/detector-acceptance.js .\\detector-cases.json .\\detector-results.json .\\approved-provider.env --approved-image-transfer
+```
+
+This sends only approved original image bytes to the configured HTTPS detector, measures agreement, false passes, denied genuine cases, outages and p50/p95 request latency, and writes a new local output. An outage or failed strict gate is never a PASS. It does not enable production screening, change the database or authorize automation. The API binds current provider version and exact screened SHA-256 transactionally to completion/report evidence.
+
+For the final owner session, collect the Rust benchmark report (representative critical and routine single/multi-photo cases), approved detector report, independently reviewed historical replay results, populated isolated schema rehearsal, and actual browser/device-to-completion smoke results. Review the actual institutional policy and qualifications/readiness records. Do not activate production autonomous execution until these separate gates pass and the owner explicitly authorizes the permitted paths. No release percentage substitutes for these records.
