@@ -75,11 +75,26 @@ $fn$;
 DROP TRIGGER IF EXISTS "TR_V3ReleaseWorkerReservations" ON dbo."WorkOrders";
 CREATE TRIGGER "TR_V3ReleaseWorkerReservations" AFTER UPDATE OF "Status" ON dbo."WorkOrders"
 FOR EACH ROW EXECUTE FUNCTION dbo."V3ReleaseWorkerReservations"();
+-- Positive availability windows represent approved shifts; leave overrides them.
+CREATE TABLE IF NOT EXISTS dbo."V3WorkerLeave" (
+ "Id" bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ "UserId" uuid NOT NULL REFERENCES dbo."Users"("Id"),
+ "LeaveFrom" timestamptz NOT NULL,
+ "LeaveUntil" timestamptz NOT NULL,
+ "EvidenceReference" text NOT NULL CHECK(length(btrim("EvidenceReference")) BETWEEN 1 AND 500),
+ "RecordedBy" uuid NOT NULL REFERENCES dbo."Users"("Id"),
+ "RecordedAt" timestamptz NOT NULL DEFAULT now(),
+ "RevokedAt" timestamptz,
+ CHECK("LeaveUntil">"LeaveFrom"),
+ UNIQUE("UserId","LeaveFrom","LeaveUntil")
+);
+CREATE INDEX IF NOT EXISTS "IX_V3WorkerLeave_User" ON dbo."V3WorkerLeave" ("UserId","LeaveFrom","LeaveUntil") WHERE "RevokedAt" IS NULL;
 CREATE OR REPLACE VIEW dbo."V3WorkflowCandidates" AS
 WITH workforce AS (
  SELECT md5(jsonb_build_array(
    COALESCE((SELECT jsonb_agg(to_jsonb(q) ORDER BY q."UserId",q."SkillId") FROM dbo."V3WorkerQualifications" q),'[]'::jsonb),
    COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a."Id") FROM dbo."V3WorkerAvailability" a),'[]'::jsonb),
+   COALESCE((SELECT jsonb_agg(to_jsonb(l) ORDER BY l."Id") FROM dbo."V3WorkerLeave" l),'[]'::jsonb),
    COALESCE((SELECT jsonb_agg(jsonb_build_array(u."Id",u."Role",u."IsActive") ORDER BY u."Id") FROM dbo."Users" u WHERE u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR','ADMIN')),'[]'::jsonb),
    COALESCE((SELECT jsonb_agg(jsonb_build_array(w."Id",w."Status",w."ResponsibleLeadUserId") ORDER BY w."Id") FROM dbo."WorkOrders" w WHERE w."Status" NOT IN ('COMPLETED','CANCELLED')),'[]'::jsonb),
    COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p."WorkOrderId",p."UserId") FROM dbo."WorkOrderPeople" p JOIN dbo."WorkOrders" w ON w."Id"=p."WorkOrderId" WHERE w."Status" NOT IN ('COMPLETED','CANCELLED')),'[]'::jsonb)
