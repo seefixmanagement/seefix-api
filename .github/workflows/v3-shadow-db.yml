@@ -131,3 +131,4 @@ jobs:
       - run: node tests/v3-shadow/decisions.mjs
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/procurement-hybrid-fixture.sql
       - run: node tests/v3-shadow/procurement-hybrid.mjs
+      - run: node tests/v3-shadow/knowledge.mjs
