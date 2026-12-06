@@ -105,6 +105,28 @@ router.get("/automation/shadow", MAINTENANCE_ANY, async (_req, res, next) => {
   }
 });
 
+// Current manual tasks that have a matching V3 workflow exception, across all pages.
+router.get("/automation/action-exceptions", MAINTENANCE_ANY, async (req,res,next)=>{
+  try {
+    res.set("Cache-Control","no-store");
+    const ready=(await query(`SELECT to_regclass('dbo."V3WorkflowCandidates"') IS NOT NULL
+      AND to_regclass('dbo."V3WorkflowJobs"') IS NOT NULL AS ready`)).rows[0]?.ready===true;
+    if(!ready)return res.json({available:false,items:[]});
+    const result=await query(`SELECT a."EntityType",a."EntityId",a."ActionType",j."Status",j."LastReason"
+      FROM dbo."v_MaintenanceActionCenter" a
+      JOIN dbo."V3WorkflowCandidates" c ON c.entity=a."EntityId" AND c.task=CASE
+        WHEN a."EntityType"='REPORT' AND a."ActionType"='REVIEW_REPORT' THEN 'ROUTING'
+        WHEN a."EntityType"='WORK_ORDER' AND a."ActionType"='ASSIGN_WORK_ORDER' THEN 'DISPATCH'
+        WHEN a."EntityType"='WORK_ORDER' AND a."ActionType"='REVIEW_COMPLETION' THEN 'COMPLETION'
+        ELSE NULL END
+      JOIN dbo."V3WorkflowJobs" j ON j."EntityId"=c.entity AND j."TaskType"=c.task AND j."RevisionKey"=c.revision
+      WHERE (a."AssignedRole"=$1 OR $1 IN ('MAINTENANCE_SUPERVISOR','ADMIN'))
+      AND j."Status" IN ('HUMAN_REVIEW_REQUIRED','WAITING_DEPENDENCY','FAILED','RETRY_SCHEDULED')
+      ORDER BY a."PriorityScore" DESC NULLS LAST,a."ActionCreatedAt",a."EntityId",a."ActionType"`,[req.user.role]);
+    res.json({available:true,items:result.rows});
+  } catch(error){next(error);}
+});
+
 router.get(
   "/action-center",
   MAINTENANCE_ANY,
