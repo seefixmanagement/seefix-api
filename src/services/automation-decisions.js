@@ -1,6 +1,7 @@
 import { ApiError } from "../errors.js";
 import { buildRoutingPlan,planningReason } from "./automation-routing-planning.js";
 import {scopeApproved} from "./automation-reusable-scope.js";
+import {config} from "../config.js";
 import { evaluatePolicy,POLICY } from "./automation-policy.js";
 import { activePolicy,retrieveCapability } from "./automation-policy-governance.js";
 import { reviewReportInTransaction,completeWorkOrderInTransaction,reworkWorkOrderInTransaction } from "./maintenance-decisions.js";
@@ -202,6 +203,7 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=pro
  const candidate=(await c.query('SELECT 1 FROM dbo."AutomationWorkflowCandidates" WHERE task=$1 AND entity=$2 AND revision=$3',[job.TaskType,job.EntityId,job.RevisionKey])).rows[0];
  if(!candidate)return {status:"SUPERSEDED",reason:"Source revision changed; no action taken."};
  if(!allowed.includes(proposal.action))return {status:"HUMAN_REVIEW_REQUIRED",reason:planningReason(proposal).slice(0,1000)};
+ if(control.TestOnly&&routing&&(!["INTERNAL","PROCUREMENT"].includes(proposal.action)||proposal.action==="PROCUREMENT"&&(config.procurementToEmails.length||config.procurementCcEmails.length)))return {status:"HUMAN_REVIEW_REQUIRED",reason:"Regression-only routing forbids incident dispositions and external email recipients."};
  if(routing&&["INTERNAL","PROCUREMENT"].includes(proposal.action)){
   const setting=proposal.action==="INTERNAL"?"AutoCreateInternalWorkOrderAfterReview":"AutoCreateProcurementHandoffAfterReview";
   if(!settingBool(await getSetting(c,setting,true),true))return {status:"HUMAN_REVIEW_REQUIRED",reason:"Existing downstream creation setting is disabled."};

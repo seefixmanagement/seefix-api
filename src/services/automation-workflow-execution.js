@@ -8,6 +8,7 @@ import { activePolicy } from "./automation-policy-governance.js";
 import { reserveHybridCrew } from "./automation-hybrid-dispatch.js";
 import { dispatchExternal } from "./automation-external-dispatch.js";
 import { createNotification } from "./notifications.js";
+import {effectiveTestControl,isTestApproval,isTestAccount} from "./automation-test-scope.js";
 export const SYSTEM_ACTOR="f3000000-0000-4000-8000-000000000001";
 
 // The caller is authenticated separately with a dedicated machine credential.
@@ -24,18 +25,21 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   const job=(await c.query(`SELECT * FROM dbo."AutomationWorkflowJobs" WHERE "Id"=$1 AND "LeaseOwner"=$2 AND "Attempts"=$3
     AND "Status"='PROCESSING' AND "LeaseUntil">clock_timestamp() FOR UPDATE`,[jobId,owner,attempt])).rows[0];
   if(!job){await c.query("COMMIT");return {status:"STALE_LEASE"};}
-  const control=(await c.query(`SELECT a.*,u."IsActive" AS active,u."Role" AS role FROM dbo."AutomationControl" a
+  let control=(await c.query(`SELECT a.*,u."IsActive" AS active,u."Role" AS role FROM dbo."AutomationControl" a
    LEFT JOIN dbo."Users" u ON u."Id"=a."ApprovedBy" WHERE a."Id"=1 FOR SHARE OF a`)).rows[0];
   if(control?.Mode==="MANUAL"){
    await finish(c,job,owner,attempt,"WAITING_DEPENDENCY","Automation paused in MANUAL mode.");
    await c.query("COMMIT");return {status:"WAITING_DEPENDENCY"};
   }
+  const testMatrix=control?.Mode==="SHADOW"&&control.TestExecution?await activePolicy(c):null;
+  const scoped=await effectiveTestControl(c,control,job,testMatrix);
+  if(scoped)control=scoped;
   if(["SHADOW","ASSISTED"].includes(control?.Mode)&&await decisionSchemaReady(c)&&await operationalSchemaReady(c)){
    const advice=await adviseJob(c,job,control.Mode);
    await finish(c,job,owner,attempt,advice.status==="SUPERSEDED"?"COMPLETED":advice.status,advice.reason.slice(0,1000));await c.query("COMMIT");return {status:advice.status};
   }
   const matrix=control?.Mode==="AUTONOMOUS"?await activePolicy(c):null;
-  const approved=!!matrix&&matrix.ApprovalReference===control.ApprovalReference&&new Date(matrix.ExpiresAt).getTime()>=new Date(control.ExpiresAt).getTime()&&control?.Mode==="AUTONOMOUS"&&control.active===true&&
+  const approved=!!matrix&&(!isTestApproval(matrix.ApprovalReference)||control.TestOnly===true)&&matrix.ApprovalReference===control.ApprovalReference&&new Date(matrix.ExpiresAt).getTime()>=new Date(control.ExpiresAt).getTime()&&control?.Mode==="AUTONOMOUS"&&control.active===true&&
    ["ADMIN","MAINTENANCE_SUPERVISOR"].includes(control.role)&&Date.parse(control.ExpiresAt)>Date.now();
   if(approved&&((job.TaskType==="ROUTING"&&control.RoutingEnabled===true)||(job.TaskType==="COMPLETION"&&control.CompletionEnabled===true))&&await decisionSchemaReady(c)){
    const decision=await executeDecision(c,{job,actorId:SYSTEM_ACTOR,control});
@@ -54,6 +58,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   }
   const isInternal=order.ExecutionType==="INTERNAL";
   const isExternal=["AGENCY","CONTRACTOR","INDIVIDUAL","GROUP"].includes(order.ExecutionType)&&order.RouteType==="PROCUREMENT";
+  if(control.TestOnly&&(!isInternal||order.RouteType!=="INTERNAL")){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Regression grant permits internal work orders only; external/hybrid delivery is blocked.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
   if(!(isInternal&&control.InternalDispatchEnabled===true||isExternal&&(control.ExternalDispatchEnabled===true||control.HybridDispatchEnabled===true))||!["INTERNAL","PROCUREMENT"].includes(order.RouteType)){
    await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","External and hybrid dispatch not enabled by this policy.");
    await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
@@ -91,6 +96,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   const ids=[...new Set(preview.crewUserIds)].sort();
   const members=(await c.query(`SELECT "Id","FullName","Role","IsActive","DepartmentOrTrade","Phone","Email" FROM dbo."Users"
     WHERE "Id"=ANY($1::uuid[]) ORDER BY "Id" FOR UPDATE`,[ids])).rows;
+  if(control.TestOnly&&members.some(m=>!isTestAccount(m.Email))){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Regression grant cannot reserve non-test personnel.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
   if(members.length!==ids.length||members.some(m=>!m.IsActive))throw new ApiError(409,"Crew changed.","AUTOMATION_STALE_CREW");
   const refreshed=await dispatchPreview(c,order.Id);
   if(refreshed.action!=="RECOMMEND_INTERNAL"||refreshed.leadUserId!==preview.leadUserId||

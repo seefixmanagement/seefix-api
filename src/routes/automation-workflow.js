@@ -6,6 +6,7 @@ import { ApiError } from "../errors.js";
 import { requireAuth,requireRoles } from "../middleware/auth.js";
 import { activePolicy } from "../services/automation-policy-governance.js";
 import { executeWorkflowJob } from "../services/automation-workflow-execution.js";
+import {validateTestGrant,isTestApproval,isTestReport,testReportIdentity} from "../services/automation-test-scope.js";
 const router=Router();
 const digest=v=>createHash("sha256").update(v).digest();
 export function executionEnabled(env=process.env){return env.AUTOMATION_EXECUTION_ENABLED==="on"&&typeof env.AUTOMATION_EXECUTION_KEY==="string"&&env.AUTOMATION_EXECUTION_KEY.length>=32;}
@@ -42,18 +43,32 @@ router.put("/control",async(req,res,next)=>{try{
  if(typeof routing!=="boolean"||typeof completion!=="boolean")throw new ApiError(400,"Explicit routing and completion settings required.","VALIDATION_ERROR");
  const hybrid=b.hybridDispatchEnabled??false;if(typeof hybrid!=="boolean")throw new ApiError(400,"Explicit hybrid dispatch setting required.","VALIDATION_ERROR");
  const enabled=b.internalDispatchEnabled||external||routing||completion||hybrid;
+ let testGrant=null;
+ if(b.testExecution!=null){
+  if(mode!=="SHADOW"||enabled||req.user.role!=="ADMIN"||!executionEnabled())throw new ApiError(400,"Scoped regression requires an Admin, SHADOW mode, all global paths off and machine configuration.","AUTOMATION_APPROVAL_REQUIRED");
+  try{testGrant=validateTestGrant(b.testExecution);}catch(e){throw new ApiError(400,e.message,"VALIDATION_ERROR");}
+ }
  let reference=null,expiry=null;
  if(enabled){
   reference=typeof b.approvalReference==="string"?b.approvalReference.trim():"";
   expiry=new Date(b.expiresAt);
-  if(mode!=="AUTONOMOUS"||!executionEnabled()||!reference||reference.length>500||typeof b.expiresAt!=="string"||!Number.isFinite(expiry.getTime())||expiry.getTime()<=Date.now()||expiry.getTime()>Date.now()+366*86400000)throw new ApiError(400,"Active approved internal dispatch policy, expiry and machine configuration required.","AUTOMATION_APPROVAL_REQUIRED");
+  if(mode!=="AUTONOMOUS"||!executionEnabled()||!reference||isTestApproval(reference)||reference.length>500||typeof b.expiresAt!=="string"||!Number.isFinite(expiry.getTime())||expiry.getTime()<=Date.now()||expiry.getTime()>Date.now()+366*86400000)throw new ApiError(400,"Active approved internal dispatch policy, expiry and machine configuration required.","AUTOMATION_APPROVAL_REQUIRED");
  }
  const control=await withTransaction(req.user.id,async c=>{
   await c.query("SELECT pg_advisory_xact_lock(83731006)");
   if(enabled){const policy=await activePolicy(c);if(!policy||policy.ApprovalReference!==reference||expiry.getTime()>new Date(policy.ExpiresAt).getTime())throw new ApiError(409,"Activate the exact approved matrix and use its reference and expiry.","AUTOMATION_POLICY_NOT_APPROVED");}
   const previous=(await c.query('SELECT * FROM dbo."AutomationControl" WHERE "Id"=1 FOR UPDATE')).rows[0];
+  const hasTestScope=Object.hasOwn(previous??{},"TestExecution");
+  if(testGrant){
+   if(!hasTestScope)throw new ApiError(503,"Scoped regression migration required.","AUTOMATION_SCHEMA_NOT_READY");
+   const actor=(await c.query('SELECT "Role","IsActive","Email" FROM dbo."Users" WHERE "Id"=$1 FOR SHARE',[req.user.id])).rows[0];
+   const policy=await activePolicy(c);
+   if(!actor?.IsActive||actor.Role!=="ADMIN"||String(actor.Email).toLowerCase()!=="admin.test@seefix.local"||!policy||policy.ApprovalReference!==testGrant.approvalReference||Date.parse(policy.ExpiresAt)<Date.parse(testGrant.expiresAt))throw new ApiError(409,"Exact reviewed regression-only matrix and local test Admin required.","AUTOMATION_POLICY_NOT_APPROVED");
+   for(const id of [...testGrant.reportIds].sort())if(!isTestReport(await testReportIdentity(c,id)))throw new ApiError(409,"Only run-marked reports from dedicated regression accounts may be included.","AUTOMATION_TEST_SCOPE_INVALID");
+   testGrant={...testGrant,approvalId:String(policy.Id),approvedBy:req.user.id};
+  }
   const current=(await c.query(`UPDATE dbo."AutomationControl" SET "Mode"=$1,"InternalDispatchEnabled"=$2,"ExternalDispatchEnabled"=$6,"RoutingEnabled"=$7,"CompletionEnabled"=$8,"HybridDispatchEnabled"=$9,"ApprovalReference"=$3,
-   "ApprovedBy"=$4,"ExpiresAt"=$5,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1 RETURNING *`,[mode,b.internalDispatchEnabled,reference,enabled?req.user.id:null,expiry,external,routing,completion,hybrid])).rows[0];
+   "ApprovedBy"=$4,"ExpiresAt"=$5,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() ${hasTestScope?', "TestExecution"=$10::jsonb':''} WHERE "Id"=1 RETURNING *`,[mode,b.internalDispatchEnabled,reference,enabled?req.user.id:null,expiry,external,routing,completion,hybrid,...(hasTestScope?[testGrant?JSON.stringify(testGrant):null]:[])])).rows[0];
   await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","OldData","NewData") VALUES ($1,'USER','AUTOMATION_AUTOMATION_CONTROL','AUTOMATION',$2::jsonb,$3::jsonb)`,[req.user.id,JSON.stringify(previous),JSON.stringify(current)]);
   return current;
  });res.json({control,machineExecutionAvailable:executionEnabled()});

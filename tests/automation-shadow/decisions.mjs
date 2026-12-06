@@ -105,4 +105,23 @@ try{
  const closed=await execute("COMPLETION",wo.Id);assert.equal(closed.action,"COMPLETE",JSON.stringify(closed));assert.equal((await get("WorkOrders",wo.Id)).CompletedBy,SYSTEM_ACTOR);assert.equal(await state(internal.id),"RESOLVED");
  const audit=(await query('SELECT count(*)::int n FROM dbo."AuditLogs" WHERE "ActorType"=\'SYSTEM\' AND "Action" IN (\'AUTOMATION_ROUTING_INTERNAL\',\'AUTOMATION_ROUTING_PROCUREMENT\',\'AUTOMATION_ROUTING_NO_ACTION\',\'AUTOMATION_ROUTING_DUPLICATE\',\'AUTOMATION_COMPLETION_REWORK\',\'AUTOMATION_COMPLETION_COMPLETE\')')).rows[0].n;assert.equal(audit,6);
  console.log("Four routing mutations, atomic downstream creation, stale lease, risk and authenticity gates, rework and qualified finalization passed.");
+ // Regression-only matrix cannot authorize global execution; scoped grant leaves unrelated reports in SHADOW.
+ await query('ALTER TABLE dbo."Reports" ADD COLUMN IF NOT EXISTS "ClientReportId" uuid');
+ const scopedReport=await report({route:"INTERNAL"}),outside=await report({route:"INTERNAL"}),clientId=randomUUID();
+ const previousReporter=(await get("Users",reporter)).Email,previousSup=(await get("Users",sup)).Email;
+ await query('UPDATE dbo."Users" SET "Email"=$2 WHERE "Id"=$1',[reporter,"regression-fixture@seefix.local"]);
+ await query('UPDATE dbo."Users" SET "Email"=$2,"Role"=\'ADMIN\' WHERE "Id"=$1',[sup,"admin.test@seefix.local"]);
+ await query('UPDATE dbo."Reports" SET "ClientReportId"=$2,"Description"=$3 WHERE "Id"=$1',[scopedReport.id,clientId,"REGRESSION TEST "+clientId+" | fixture"]);
+ const testRef="REGRESSION TEST: disposable CI",testExpiry=new Date(Date.now()+60000).toISOString();
+ await query('UPDATE dbo."PolicyApprovals" SET "ApprovalReference"=$2 WHERE "Id"=$1',[matrix.Id,testRef]);
+ await query(`UPDATE dbo."AutomationControl" SET "Mode"='SHADOW',"RoutingEnabled"=false,"CompletionEnabled"=false,"InternalDispatchEnabled"=false,"ExternalDispatchEnabled"=false,"HybridDispatchEnabled"=false,"Revision"="Revision"+1,"TestExecution"=$1::jsonb WHERE "Id"=1`,[JSON.stringify({approvalId:String(matrix.Id),approvedBy:sup,approvalReference:testRef,reportIds:[scopedReport.id],paths:["ROUTING"],expiresAt:testExpiry})]);
+ const untouched=await execute("ROUTING",outside.id);assert.equal(untouched.executed,undefined);assert.equal(await state(outside.id),"PENDING_REVIEW");
+ const scopedResult=await execute("ROUTING",scopedReport.id);assert.equal(scopedResult.executed,true,JSON.stringify(scopedResult));assert.equal(scopedResult.action,"INTERNAL");
+ assert.equal((await query('SELECT "Mode","RoutingEnabled" FROM dbo."AutomationControl" WHERE "Id"=1')).rows[0].Mode,"SHADOW");
+ await query('UPDATE dbo."AutomationControl" SET "TestExecution"=NULL,"Revision"="Revision"+1 WHERE "Id"=1');
+ await query('UPDATE dbo."PolicyApprovals" SET "ApprovalReference"=$2 WHERE "Id"=$1',[matrix.Id,matrix.ApprovalReference]);
+ await query('UPDATE dbo."Users" SET "Email"=$2 WHERE "Id"=$1',[reporter,previousReporter]);
+ await query('UPDATE dbo."Users" SET "Email"=$2,"Role"=\'MAINTENANCE_SUPERVISOR\' WHERE "Id"=$1',[sup,previousSup]);
+ console.log("Scoped regression routing executed only for marked fixture report; global control stayed SHADOW.");
+
 }finally{await pool.end();}

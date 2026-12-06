@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/full-regression.yml'
       - 'src/services/automation-reusable-scope.js'
+      - 'src/services/automation-test-scope.js'
+      - 'db/migrations/2026-12-07-automation-regression-scope.sql'
       - 'db/migrations/2026-12-07-automation-reusable-scope.sql'
       - 'scripts/run-live-regression.js'
       - 'scripts/run-report-regression.js'

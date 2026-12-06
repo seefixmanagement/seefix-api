@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {isTestReport,validateTestGrant,grantAllows,effectiveTestControl} from "../src/services/automation-test-scope.js";
+const id="00000000-0000-4000-8000-000000000001";
+const actor="00000000-0000-4000-8000-000000000003";
+const report={role:"REPORTER",active:true,email:"regression-one@seefix.local",clientReportId:id,description:"REGRESSION TEST "+id+" | fixture"};
+const now=Date.now(),grant={...validateTestGrant({confirmTestOnly:true,approvalReference:"REGRESSION TEST: fixture",reportIds:[id],paths:["ROUTING"],expiresAt:new Date(now+60000).toISOString()},now),approvalId:"1",approvedBy:actor};
+const control={Mode:"SHADOW",RoutingEnabled:false,InternalDispatchEnabled:false,ExternalDispatchEnabled:false,HybridDispatchEnabled:false,CompletionEnabled:false,TestExecution:grant};
+const matrix={Id:"1",ApprovalReference:grant.approvalReference,ExpiresAt:new Date(now+120000).toISOString()};
+test("test grants are report-, time- and path-bounded",()=>{
+ assert.equal(grantAllows(grant,"ROUTING",id,now),true);
+ assert.equal(grantAllows(grant,"DISPATCH",id,now),false);
+ assert.equal(grantAllows(grant,"ROUTING",actor,now),false);
+ assert.equal(grantAllows(grant,"ROUTING",id,now+60001),false);
+ assert.equal(isTestReport(report),true);
+ assert.equal(isTestReport({...report,email:"reporter@seefix.local"}),false);
+ assert.equal(isTestReport({...report,description:"ordinary report"}),false);
+ assert.throws(()=>validateTestGrant({...grant,confirmTestOnly:true,paths:["EXTERNAL"]},now));
+});
+test("scoped effective control retains global safety switches and validates actor and identity",async()=>{
+ const fake=(row=report,user={Role:"ADMIN",IsActive:true,Email:"admin.test@seefix.local"})=>({query:async sql=>({rows:[sql.includes('JOIN dbo."Users"')?row:user]})});
+ const job={TaskType:"ROUTING",EntityId:id};
+ const scoped=await effectiveTestControl(fake(),control,job,matrix);
+ assert.equal(scoped.TestOnly,true);assert.equal(scoped.RoutingEnabled,true);assert.equal(scoped.ExternalDispatchEnabled,false);assert.equal(control.Mode,"SHADOW");
+ assert.equal(await effectiveTestControl(fake(),control,{...job,EntityId:actor},matrix),null);
+ assert.equal(await effectiveTestControl(fake({...report,email:"reporter@seefix.local"}),control,job,matrix),null);
+ assert.equal(await effectiveTestControl(fake(report,{Role:"ADMIN",IsActive:false,Email:"admin.test@seefix.local"}),control,job,matrix),null);
+ assert.equal(await effectiveTestControl(fake(),control,job,{...matrix,Id:"2"}),null);
+ assert.equal(await effectiveTestControl(fake(),{...control,Mode:"MANUAL"},job,matrix),null);
+});

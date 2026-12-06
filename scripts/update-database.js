@@ -25,6 +25,7 @@ const migrations = [
   "2026-12-06-automation-knowledge.sql",
   "2026-12-07-automation-workflow-aging.sql",
   "2026-12-07-automation-reusable-scope.sql",
+  "2026-12-07-automation-regression-scope.sql",
 ];
 const base = {
   ReportImages:"Id ReportId CloudinaryAssetId PublicId Version CreatedAt",
@@ -60,7 +61,7 @@ const added = {
   CapabilityPolicies: "ScopeVariants ExactScopeOfWork Id PolicyApprovalId CategoryId DefectCode RequiredService RequiredCapability Route ScopeReference ScopeConditions SkillsSnapshot ApprovedBy ApprovedAt RevokedAt RevokedBy",
   ImageAuthenticityChecks: "Id UserId Purpose AssetId PublicId AssetVersion Sha256 ProviderVersion Status Score EntityId CheckedAt BoundAt",
   ExternalDispatches: "InternalLeadUserId ResetAt ResetBy ResetReason Id WorkOrderId ProcurementOutcomeId JobId CoordinatorUserId AssignedAt DeliveryChannel Status DeliveryReference DeliveredBy DeliveredAt AcknowledgmentReference AcknowledgedBy AcknowledgedAt",
-  AutomationControl: "HybridDispatchEnabled RoutingEnabled CompletionEnabled ExternalDispatchEnabled Id Mode InternalDispatchEnabled ApprovalReference ApprovedBy ExpiresAt Revision UpdatedAt",
+  AutomationControl: "TestExecution HybridDispatchEnabled RoutingEnabled CompletionEnabled ExternalDispatchEnabled Id Mode InternalDispatchEnabled ApprovalReference ApprovedBy ExpiresAt Revision UpdatedAt",
   DispatchReservations: "Id WorkOrderId UserId JobId ReservedAt ReleasedAt",
   AutomationWorkflowJobs: "Facts Id TaskType EntityId RevisionKey Priority Status AvailableAt Attempts MaxAttempts LeaseOwner LeaseUntil LastReason CreatedAt UpdatedAt",
   MaintenancePolicyVersions: "Version Status Rules CreatedAt",
