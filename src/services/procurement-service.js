@@ -9,8 +9,8 @@ import {
   insertOutbox,
 } from "./notifications.js";
 
-async function fallbackPackage(maintenanceRequestId) {
-  const result = await query(
+async function fallbackPackage(maintenanceRequestId,q=query) {
+  const result = await q(
     `SELECT
        mr.*,
        r."ReportNo",
@@ -114,9 +114,19 @@ export async function ensureProcurementHandoff(
     ? previewAttempt.value
     : await fallbackPackage(maintenanceRequestId);
 
-  const handoff = await withTransaction(
-    submittedBy,
-    async (client) => {
+  const handoff=await withTransaction(submittedBy,client=>insertHandoff(client,maintenanceRequestId,submittedBy,pack));
+
+
+  return {
+    handoff,
+    created: true,
+    packageSource: previewAttempt.ok
+      ? "agent"
+      : "deterministic_fallback",
+  };
+}
+
+async function insertHandoff(client,maintenanceRequestId,submittedBy,pack){
       const locked = await client.query(
         `SELECT
            mr.*,
@@ -297,14 +307,10 @@ export async function ensureProcurementHandoff(
       }
 
       return created;
-    },
-  );
 
-  return {
-    handoff,
-    created: true,
-    packageSource: previewAttempt.ok
-      ? "agent"
-      : "deterministic_fallback",
-  };
+}
+export async function createProcurementHandoffInTransaction(client,requestId,actorId){
+ const pack=await fallbackPackage(requestId,client.query.bind(client));
+ const handoff=await insertHandoff(client,requestId,actorId,pack);
+ return {handoff,created:true,packageSource:"deterministic_fallback"};
 }

@@ -6,8 +6,8 @@ import {
   notifyReporterForWorkOrder,
 } from "./notifications.js";
 
-async function fallbackInternalPreview(maintenanceReviewId) {
-  const result = await query(
+async function fallbackInternalPreview(maintenanceReviewId, q=query) {
+  const result = await q(
     `SELECT
        rv."Id" AS "MaintenanceReviewId",
        rv."Status" AS "MaintenanceReviewStatus",
@@ -227,6 +227,7 @@ async function createWorkOrderFromPreview(
   preview,
   createdBy,
   previewSource,
+  transactionClient=null,
 ) {
   if (!preview?.maintenanceReviewId) {
     throw new ApiError(
@@ -248,9 +249,7 @@ async function createWorkOrderFromPreview(
     );
   }
 
-  return withTransaction(
-    createdBy,
-    async (client) => {
+  const run=async (client) => {
       const existing = await client.query(
         `SELECT *
          FROM "dbo"."WorkOrders"
@@ -359,8 +358,14 @@ async function createWorkOrderFromPreview(
         created: true,
         previewSource,
       };
-    },
-  );
+    };
+  return transactionClient ? run(transactionClient) : withTransaction(createdBy,run);
+}
+
+// Automated review and downstream creation share the same fenced transaction.
+export async function createInternalWorkOrderInTransaction(client,reviewId,actorId){
+ const preview=await fallbackInternalPreview(reviewId,client.query.bind(client));
+ return createWorkOrderFromPreview(preview,actorId,"deterministic_fallback",client);
 }
 
 export async function ensureInternalWorkOrder(

@@ -17,9 +17,7 @@ const app = read(
   "src/app.js",
 );
 
-const maintenance = read(
-  "src/routes/maintenance.js",
-);
+const maintenance = read("src/routes/maintenance.js") + read("src/services/maintenance-decisions.js");
 
 const procurement = read(
   "src/routes/procurement.js",
@@ -83,7 +81,7 @@ test(
 
 
 test(
-  "Maintenance Review is the human routing authority",
+  "Maintenance Review remains the shared routing transaction with a protected human endpoint",
   () => {
     assert.match(
       maintenance,
@@ -180,7 +178,7 @@ test(
 
 
 test(
-  "completion remains human closed by Maintenance Supervisor and Agent is assistance",
+  "manual supervisor completion remains available and Agent remains advisory",
   () => {
     assert.match(
       work,

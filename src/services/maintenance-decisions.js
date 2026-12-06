@@ -783,7 +783,7 @@ export async function completeWorkOrderInTransaction(client,{id,actorId,reason,a
                 type: "REPORT_RESOLVED",
                 title: "Report resolved",
                 message:
-                  `The maintenance work for ${completed.WorkOrderNo} was accepted under the authorized completion decision and the report is resolved.`,
+                  `The maintenance work for ${completed.WorkOrderNo} was accepted ${automated?"by the approved automation policy":"by the Maintenance Supervisor"} and the report is resolved.`,
                 deduplicationKey:
                   `report:${completed.ReportId}:resolved`,
                 createdAt:
@@ -803,7 +803,7 @@ export async function completeWorkOrderInTransaction(client,{id,actorId,reason,a
                 title:
                   "Work Order completed",
                 message:
-                  `${completed.WorkOrderNo} was accepted and closed under the authorized completion decision.`,
+                  `${completed.WorkOrderNo} was accepted and closed ${automated?"by the approved automation policy":"by the Maintenance Supervisor"}.`,
                 deduplicationKey:
                   `work-order:${completed.Id}:completed`,
                 createdAt:
@@ -903,7 +903,7 @@ export async function reworkWorkOrderInTransaction(client,{id,actorId,reason,aut
                 title:
                   "Additional work required",
                 message:
-                  `Additional work was requested for ${row.WorkOrderNo}.`,
+                  `${automated?"The approved automation policy":"The Maintenance Supervisor"} requested additional work for ${row.WorkOrderNo}.`,
                 deduplicationKey:
                   `report:${row.ReportId}:rework:${row.Id}:${reworkAt.toISOString?.() || reworkAt}`,
                 createdAt: reworkAt,
