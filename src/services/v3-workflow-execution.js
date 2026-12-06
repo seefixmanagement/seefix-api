@@ -2,6 +2,7 @@ import { pool } from "../database.js";
 import { ApiError } from "../errors.js";
 import { dispatchPreview } from "./v3-dispatch-preview.js";
 import { assignWorkOrder } from "./work-order-assignment.js";
+import { dispatchExternal } from "./v3-external-dispatch.js";
 import { createNotification } from "./notifications.js";
 export const SYSTEM_ACTOR="f3000000-0000-4000-8000-000000000001";
 
@@ -25,8 +26,9 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
    await finish(c,job,owner,attempt,"WAITING_DEPENDENCY","Automation paused in MANUAL mode.");
    await c.query("COMMIT");return {status:"WAITING_DEPENDENCY"};
   }
-  const enabled=control?.Mode==="AUTONOMOUS"&&control.InternalDispatchEnabled===true&&control.active===true&&
+  const approved=control?.Mode==="AUTONOMOUS"&&control.active===true&&
    ["ADMIN","MAINTENANCE_SUPERVISOR"].includes(control.role)&&Date.parse(control.ExpiresAt)>Date.now();
+  const enabled=approved&&(control.InternalDispatchEnabled===true||control.ExternalDispatchEnabled===true);
   if(!enabled||job.TaskType!=="DISPATCH"){
    const status=(await c.query('SELECT dbo."V3EvaluateWorkflowJob"($1,$2,$3) AS status',[job.Id,owner,attempt])).rows[0].status;
    await c.query("COMMIT");return {status};
@@ -36,7 +38,9 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
    await finish(c,job,owner,attempt,"COMPLETED","Order no longer eligible; no action taken.");
    await c.query("COMMIT");return {status:"SUPERSEDED"};
   }
-  if(order.ExecutionType!=="INTERNAL"||!["INTERNAL","PROCUREMENT"].includes(order.RouteType)){
+  const isInternal=order.ExecutionType==="INTERNAL";
+  const isExternal=["AGENCY","CONTRACTOR","INDIVIDUAL","GROUP"].includes(order.ExecutionType)&&order.RouteType==="PROCUREMENT";
+  if(!(isInternal&&control.InternalDispatchEnabled===true||isExternal&&control.ExternalDispatchEnabled===true)||!["INTERNAL","PROCUREMENT"].includes(order.RouteType)){
    await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","External and hybrid dispatch not enabled by this policy.");
    await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
   }
@@ -55,7 +59,12 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   const priorCrew=(await c.query('SELECT 1 FROM dbo."WorkOrderPeople" WHERE "WorkOrderId"=$1 LIMIT 1',[order.Id])).rows[0];
   if(priorCrew){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Existing crew records require review.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
   const preview=await dispatchPreview(c,order.Id);
-  if(preview.action!=="RECOMMEND_INTERNAL"){
+  if(isExternal&&preview.action==="RECOMMEND_EXTERNAL"){
+   const external=await dispatchExternal(c,{job,order,preview,actorId:SYSTEM_ACTOR,control});
+   await finish(c,job,owner,attempt,"COMPLETED","Approved external party assigned; delivery and acknowledgment pending.");
+   await c.query("COMMIT");return {status:"COMPLETED",executed:true,workOrderId:order.Id,deliveryStatus:external.delivery.Status};
+  }
+  if(preview.action!=="RECOMMEND_INTERNAL"||!isInternal){
    const status=preview.action==="WAIT_DEPENDENCY"?"WAITING_DEPENDENCY":"HUMAN_REVIEW_REQUIRED";
    await finish(c,job,owner,attempt,status,preview.reason);
    await c.query("COMMIT");return {status};
