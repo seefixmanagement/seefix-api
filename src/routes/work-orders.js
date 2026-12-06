@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { dispatchPreview } from "../services/v3-dispatch-preview.js";
 import { config } from "../config.js";
 import { query, withTransaction } from "../database.js";
 import { ApiError } from "../errors.js";
@@ -79,6 +80,15 @@ router.get("/assignable-users", ASSIGN_ROLES, cachedGet({ domains: ["users"] }),
   } catch (e) {
     next(e);
   }
+});
+router.get("/:id/dispatch-preview", ASSIGN_ROLES, async (req,res,next)=>{
+  try {
+    res.set("Cache-Control","no-store");
+    const preview=await withTransaction(req.user.id,async c=>{
+      return dispatchPreview(c,req.params.id);
+    });
+    res.json({preview});
+  } catch(e){next(e);}
 });
 router.get("/:id", WORK_ROLES, async (req, res, next) => {
   try {
