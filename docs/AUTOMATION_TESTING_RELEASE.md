@@ -106,3 +106,37 @@ node scripts/run-release-acceptance.js C:\\private\\release-inputs.json C:\\priv
 ```
 
 The output directory must be new. All four commands are attempted once and failures are recorded in `summary.json`; no automatic retries, production changes or activation. The command can take substantial time on the AI laptop. Review the resulting evidence; this is not an authorization engine and cannot replace independent browser/native client acceptance or institutional approval. Existing running inference may distort timing, so arrange a controlled session before confirming the benchmark switch.
+
+### Automated live regression (existing single environment)
+
+Run `npm run regression:live -- --case-file C:\\private\\live-cases.json --output C:\\private\\live-regression.json` from the API checkout. Set `SEEFIX_REGRESSION_ADMIN_PASSWORD` and `SEEFIX_REGRESSION_REPORTER_PASSWORD` locally (or `SEEFIX_REGRESSION_PASSWORD` for shared test-only credentials). Default account emails are the existing test accounts; override with `SEEFIX_REGRESSION_ADMIN_EMAIL` and `SEEFIX_REGRESSION_REPORTER_EMAIL`. Never commit passwords or results.
+
+A case file contains an array of `{id,reportNo,expected,reporterAccess?}` records for existing identified test reports. Replace the example ID and expectations with reviewed test values:
+
+```json
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "reportNo": "RPT-2026-000001",
+    "expected": {
+      "status": "PENDING_REVIEW",
+      "agentStatus": "COMPLETED",
+      "urgency": "High",
+      "minPriority": 75,
+      "routingAction": "HUMAN_REVIEW",
+      "routeCandidate": null,
+      "nextAction": "PROMPT_QUALIFIED_SAFETY_REVIEW",
+      "safetySignal": "ASSESSMENT_CRITICAL",
+      "routingJobStatus": "HUMAN_REVIEW_REQUIRED"
+    }
+  }
+]
+```
+
+Single-report convenience options: `--report-id UUID --report-no RPT-YYYY-NNNNNN --expect-status PENDING_REVIEW --expect-urgency High --expect-priority-min 75 --expect-routing HUMAN_REVIEW --expect-next-action PROMPT_QUALIFIED_SAFETY_REVIEW --expect-safety ASSESSMENT_CRITICAL --expect-routing-job HUMAN_REVIEW_REQUIRED`. Optional bounded polling: `--wait-seconds 120`.
+
+The runner checks live API/Agent/database health, both test sessions, RBAC, SHADOW mode, machine endpoint configuration, current heartbeats, existing report details, explicitly expected routing/dispatch/completion states, recent queue and safety telemetry, and available timestamps. It performs only login POSTs and GETs against the exact existing API origin, never sends image bytes, changes mode, writes business records or triggers dispatch. Missing recent telemetry is BLOCKED, not a pass. It exits nonzero on failed or blocked assertions; the output file must be new.
+
+The existing PostgreSQL workflow integration suite can be run automatically by GitHub Actions on main or manually using workflow_dispatch. It covers real API/Worker mutations with disposable CI fixture records; it does not touch the live database. The live runner does not replace these mutation tests or prove model/provider accuracy. Full live autonomous end-to-end execution remains gated by approved test-scope operational records and explicit activation; do not mark it passed from read-only observations.
+
+Routing proposals include advisory planning (routeCandidate, nextAction, blockingReasons and executionAuthorized=false) alongside authoritative action. An exact approved capability and scope may suggest INTERNAL/PROCUREMENT even when safety or evidence requires review; missing matrix or scope never invents an institutional route. No safety or execution gate is loosened. GET the report decision endpoint for a fresh plan; durable historical job advice is not rewritten.
