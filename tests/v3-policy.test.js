@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluatePolicy } from '../src/services/v3-policy.js';
+import { readFileSync } from 'node:fs';
+import { evaluatePolicy, POLICY } from '../src/services/v3-policy.js';
 const cases = [
   [
     "unknown facts",
@@ -205,3 +206,30 @@ const cases = [
   ]
 ];
 for(const [name,phase,facts,expected] of cases) test(name,()=>{const v=evaluatePolicy(phase,facts);assert.equal(v.action,expected);assert.equal(v.executionAllowed,false);assert.equal(v.mode,'SHADOW');});
+
+test('database seed is identical to versioned policy', () => {
+  const sql = readFileSync(new URL('../db/migrations/2026-12-06-v3-shadow-policy.sql', import.meta.url), 'utf8');
+  const match = sql.match(/\$rules\$([\s\S]*?)\$rules\$/);
+  assert.ok(match);
+  assert.deepEqual(JSON.parse(match[1]), POLICY.rules);
+  assert.ok(sql.includes(POLICY.version));
+});
+const additional = [
+ ['confirmed duplicate','ROUTING',{assessmentComplete:true,safetyReviewRequired:false,authenticityPassed:true,duplicateConfirmed:true,duplicateTargetActive:true,duplicateSameIncident:true},'DUPLICATE'],
+ ['verified no action','ROUTING',{assessmentComplete:true,safetyReviewRequired:false,authenticityPassed:true,duplicateConfirmed:false,noActionVerified:true,hiddenHazardExcluded:true},'NO_ACTION'],
+ ['internal eligible crew','DISPATCH',{workOrderPending:true,executionKind:'INTERNAL',routeAuthorized:true,workReady:true,qualificationVerified:true,availabilityVerified:true,capacityReserved:true,leadVerified:true},'DISPATCH_INTERNAL'],
+ ['routine rework','COMPLETION',{completionSubmitted:true,assessmentComplete:true,authenticityPassed:true,evidenceComplete:true,policyEligible:true,technicalSignoffSatisfied:true,visualResult:'DEFECT_REMAINS',contradictions:false},'REWORK'],
+ ['authenticity failure','COMPLETION',{completionSubmitted:true,authenticityPassed:false},'REVIEW_EVIDENCE'],
+ ['ready workflow','WORKFLOW',{dependencyPending:false,transientFailure:false,jobReady:true},'CLAIM_ELIGIBLE'],
+ ['strings cannot impersonate booleans','ROUTING',{assessmentComplete:'false'},'HUMAN_REVIEW'],
+ ['null does not satisfy a false predicate','DISPATCH',{workOrderPending:true,routeAuthorized:true,workReady:null},'HUMAN_REVIEW']
+];
+for (const [name,phase,facts,expected] of additional) test(name,()=> {
+  const v = evaluatePolicy(phase,facts);
+  assert.equal(v.action,expected);
+  assert.equal(v.executionAllowed,false);
+});
+test('unknown phase and non-object facts rejected', () => {
+  assert.throws(()=>evaluatePolicy('INVALID',{}),TypeError);
+  assert.throws(()=>evaluatePolicy('ROUTING',null),TypeError);
+});
