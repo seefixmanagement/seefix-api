@@ -1,3 +1,4 @@
+import { runSafetyOnce,operationalSchemaReady,evidenceReviewQueue,recordEvidenceReview } from "../services/v3-observability.js";
 import { createHash,timingSafeEqual } from "node:crypto";
 import { Router } from "express";
 import { query,withTransaction } from "../database.js";
@@ -15,7 +16,18 @@ router.post("/execute",async(req,res,next)=>{try{
  if(typeof jobId!=="string"||!/^[1-9]\d{0,18}$/.test(jobId)||BigInt(jobId)>9223372036854775807n||typeof owner!=="string"||!/^v3-worker-[0-9a-f-]{36}$/.test(owner)||!Number.isInteger(attempt)||attempt<1||attempt>10)throw new ApiError(400,"Invalid job lease.","VALIDATION_ERROR");
  res.json(await executeWorkflowJob({jobId,owner,attempt}));
 }catch(e){next(e);}});
+router.post("/safety",async(req,res,next)=>{try{
+ if(!authorizedMachine(req.get("x-seefix-v3-key")))throw new ApiError(403,"Safety workflow unavailable.","V3_EXECUTION_FORBIDDEN");
+ res.json(await withTransaction(null,runSafetyOnce));
+}catch(e){next(e);}});
 router.use(requireAuth,requireRoles("ADMIN","MAINTENANCE_SUPERVISOR"));
+router.get("/evidence-reviews",async(_req,res,next)=>{try{
+ if(!await operationalSchemaReady({query}))return res.json({available:false,items:[]});
+ res.set("Cache-Control","no-store");res.json({available:true,items:await evidenceReviewQueue()});
+}catch(e){next(e);}});
+router.post("/evidence-reviews/:id",async(req,res,next)=>{try{
+ res.status(201).json({review:await withTransaction(req.user.id,c=>recordEvidenceReview(c,req.user.id,req.params.id,req.body??{}))});
+}catch(e){next(e);}});
 router.get("/control",async(_req,res,next)=>{try{
  res.set("Cache-Control","no-store");
  const r=await query('SELECT * FROM dbo."V3AutomationControl" WHERE "Id"=1');
@@ -49,8 +61,11 @@ router.put("/control",async(req,res,next)=>{try{
 router.get("/jobs",async(_req,res,next)=>{try{
  res.set("Cache-Control","no-store");
  const counts=await query('SELECT "Status",count(*)::int AS count FROM dbo."V3WorkflowJobs" GROUP BY "Status" ORDER BY "Status"');
- const recent=await query(`SELECT "Id"::text,"TaskType","EntityId","Priority","Status","Attempts","LastReason","UpdatedAt","LeaseUntil"
-  FROM dbo."V3WorkflowJobs" ORDER BY "UpdatedAt" DESC,"Id" DESC LIMIT 50`);
- res.json({counts:counts.rows,items:recent.rows});
+ const ready=await operationalSchemaReady({query});
+ const recent=await query(ready?`SELECT j."Id"::text,j."TaskType",j."EntityId",j."Priority",j."Status",j."Attempts",j."LastReason",j."UpdatedAt",j."LeaseUntil",a."Action" AS "AdviceAction",a."Mode" AS "AdviceMode"
+ FROM dbo."V3WorkflowJobs" j LEFT JOIN dbo."V3JobAdvice" a ON a."JobId"=j."Id" ORDER BY j."UpdatedAt" DESC,j."Id" DESC LIMIT 50`:`SELECT "Id"::text,"TaskType","EntityId","Priority","Status","Attempts","LastReason","UpdatedAt","LeaseUntil" FROM dbo."V3WorkflowJobs" ORDER BY "UpdatedAt" DESC,"Id" DESC LIMIT 50`);
+ const workers=ready?(await query(`SELECT *, "LastSeenAt">clock_timestamp()-interval '2 minutes' AS "Recent" FROM dbo."V3WorkerHeartbeats" ORDER BY "LastSeenAt" DESC LIMIT 20`)).rows:[];
+ const safety=ready?(await query(`SELECT s."Id"::text,s."ReportId",s."Signal",s."CreatedAt",r."ReportNo" FROM dbo."V3SafetyEscalations" s JOIN dbo."Reports" r ON r."Id"=s."ReportId" ORDER BY s."CreatedAt" DESC LIMIT 20`)).rows:[];
+ res.json({counts:counts.rows,items:recent.rows,workers,safety});
 }catch(e){next(e);}});
 export default router;

@@ -1,3 +1,4 @@
+import { adviseJob,recordAdvice,operationalSchemaReady } from "./v3-observability.js";
 import { executeDecision,decisionSchemaReady } from "./v3-decisions.js";
 import { pool } from "../database.js";
 import { ApiError } from "../errors.js";
@@ -28,6 +29,10 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   if(control?.Mode==="MANUAL"){
    await finish(c,job,owner,attempt,"WAITING_DEPENDENCY","Automation paused in MANUAL mode.");
    await c.query("COMMIT");return {status:"WAITING_DEPENDENCY"};
+  }
+  if(["SHADOW","ASSISTED"].includes(control?.Mode)&&await decisionSchemaReady(c)&&await operationalSchemaReady(c)){
+   const advice=await adviseJob(c,job,control.Mode);
+   await finish(c,job,owner,attempt,advice.status==="SUPERSEDED"?"COMPLETED":advice.status,advice.reason.slice(0,1000));await c.query("COMMIT");return {status:advice.status};
   }
   const matrix=control?.Mode==="AUTONOMOUS"?await activePolicy(c):null;
   const approved=!!matrix&&matrix.ApprovalReference===control.ApprovalReference&&new Date(matrix.ExpiresAt).getTime()>=new Date(control.ExpiresAt).getTime()&&control?.Mode==="AUTONOMOUS"&&control.active===true&&

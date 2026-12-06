@@ -24,7 +24,7 @@ INSERT INTO dbo."WorkOrders" ("Id","WorkOrderNo","ReportId","Status","ExecutionT
 VALUES ('50000000-0000-0000-0000-000000000002','WO-FIXTURE-EXTERNAL','00000000-0000-0000-0000-000000000001','PENDING_ASSIGNMENT','CONTRACTOR','PROCUREMENT','30000000-0000-0000-0000-000000000002','40000000-0000-0000-0000-000000000002','70000000-0000-0000-0000-000000000001',now()+interval '1 hour',2,1);
 
 -- Current-schema decision columns used by the V3 decision revision functions.
-ALTER TABLE dbo."Reports" ADD COLUMN "UpdatedAt" timestamptz DEFAULT now(),ADD COLUMN "AssessmentJson" jsonb,ADD COLUMN "LocationId" uuid,ADD COLUMN "AiAnalysisCertainty" text;
+ALTER TABLE dbo."Reports" ADD COLUMN "Description" text,ADD COLUMN "UpdatedAt" timestamptz DEFAULT now(),ADD COLUMN "AssessmentJson" jsonb,ADD COLUMN "LocationId" uuid,ADD COLUMN "AiAnalysisCertainty" text;
 ALTER TABLE dbo."MaintenanceRequests" ADD COLUMN "EffectiveCategory" text,ADD COLUMN "RequiredService" text,ADD COLUMN "RequiredCapability" text,ADD COLUMN "ScopeOfWork" text;
 ALTER TABLE dbo."WorkOrders" ADD COLUMN "CompletionSubmittedAt" timestamptz,ADD COLUMN "CompletionSubmittedBy" uuid,ADD COLUMN "CompletionAgentCompletedAt" timestamptz,ADD COLUMN "CompletionAssessmentJson" jsonb;
 CREATE TABLE dbo."ReportImages" ("Id" uuid DEFAULT gen_random_uuid() PRIMARY KEY,"ReportId" uuid,"CloudinaryAssetId" text,"PublicId" text,"Version" bigint,"CreatedAt" timestamptz DEFAULT now());

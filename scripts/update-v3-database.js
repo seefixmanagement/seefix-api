@@ -20,6 +20,7 @@ const migrations = [
   "2026-12-06-v3-policy-governance.sql",
   "2026-12-06-v3-decisions.sql",
   "2026-12-06-v3-hybrid-dispatch.sql",
+  "2026-12-06-v3-observability.sql",
 ];
 const base = {
   ReportImages:"Id ReportId CloudinaryAssetId PublicId Version CreatedAt",
@@ -27,7 +28,7 @@ const base = {
   ReportDuplicateCandidates:"Id SourceReportId CandidateReportId Status",
   DamageCategories:"Id Name IsActive DefaultRequiredService DefaultRequiredCapability",
   CategorySkillRequirements:"CategoryId SkillId MinimumProficiencyLevel IsRequired IsLeadSkill",
-  Reports: "UpdatedAt AssessmentJson LocationId AiAnalysisCertainty Id ReportNo Status AgentStatus ScopeDecision CreatedAt AiNeedsReview AiRecommendedUrgency AiCategory AgentAttemptCount RiskImmediateDanger RiskElectricalExposure RiskFireOrSmokeIndicator RiskStructuralInstabilityIndicator RiskActiveFlooding RiskBlockedAccessOrExit RiskPublicAccessExposure",
+  Reports: "Description UpdatedAt AssessmentJson LocationId AiAnalysisCertainty Id ReportNo Status AgentStatus ScopeDecision CreatedAt AiNeedsReview AiRecommendedUrgency AiCategory AgentAttemptCount RiskImmediateDanger RiskElectricalExposure RiskFireOrSmokeIndicator RiskStructuralInstabilityIndicator RiskActiveFlooding RiskBlockedAccessOrExit RiskPublicAccessExposure",
   MaintenanceRequests: "Id ReportId Status EffectiveCategory RequiredService RequiredCapability ScopeOfWork",
   WorkOrders: "CompletionSubmittedAt CompletionSubmittedBy CompletionAgentCompletedAt CompletionAssessmentJson Id WorkOrderNo ReportId CreatedAt Status ExecutionType RouteType ProcurementOutcomeId ResponsibleLeadUserId ResponsibleLeadName CompletionAgentStatus CompletionVisualResult CompletionAgentAttemptCount MaintenanceReviewId MaintenanceRequestId UpdatedAt PlannedStartAt PlannedLaborHours PlannedCrewSize",
   Users: "Id Role IsActive FullName Email PasswordHash EmailVerificationRequired DepartmentOrTrade",
@@ -40,6 +41,10 @@ const base = {
   v_ReportPriorityLive: "Id LivePriorityScore",
 };
 const added = {
+  V3JobAdvice:"JobId Mode Action Reason PolicyVersion RuleIds CreatedAt",
+  V3WorkerHeartbeats:"WorkerId Lane LastSeenAt Status LastJobId DurationMs Passes Processed",
+  V3SafetyEscalations:"Id ReportId Signal Fingerprint CreatedAt",
+  V3EvidenceReviews:"Id ImageCheckId Disposition EvidenceReference ReviewedBy ReviewedAt",
   V3HybridPlans:"WorkOrderId ProcurementOutcomeId WorkOrderUpdatedAt InternalCrewSize RequiredDepartment EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
   V3RoutingEvidence:"ReportId SourceRevision Kind DuplicateTargetId EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
   V3CompletionPolicies:"Id CapabilityPolicyId VerificationMode MinimumImages AllowRoutineRework EvidenceReference ApprovedBy ApprovedAt RevokedAt RevokedBy",
