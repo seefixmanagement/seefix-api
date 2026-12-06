@@ -23,7 +23,7 @@ router.put("/workers/:id/qualifications/:skillId",async(req,res,next)=>{try{
  const id=uuid(req.params.id),skill=uuid(req.params.skillId),b=req.body??{};
  const revoke=b.revoked===true;
  if(!revoke&&(!Number.isInteger(b.proficiency)||b.proficiency<1||b.proficiency>5))fail("Proficiency must be an integer 1–5.");
- const row=await withTransaction(req.user.id,async c=>{
+ const row=await withTransaction(req.user.id,async c=>{await c.query("SELECT pg_advisory_xact_lock(83731006)");
   await worker(c,id);
   const old=(await c.query(`SELECT * FROM dbo."V3WorkerQualifications" WHERE "UserId"=$1 AND "SkillId"=$2`,[id,skill])).rows[0];
   let updated;
@@ -39,7 +39,7 @@ router.put("/workers/:id/qualifications/:skillId",async(req,res,next)=>{try{
 router.post("/workers/:id/availability",async(req,res,next)=>{try{
  const id=uuid(req.params.id),b=req.body??{},from=date(b.availableFrom),until=date(b.availableUntil);
  if(until<=from||until<=new Date()||until-from>31*86400000)fail("Availability must end in the future and span at most 31 days.");
- const row=await withTransaction(req.user.id,async c=>{await worker(c,id);
+ const row=await withTransaction(req.user.id,async c=>{await c.query("SELECT pg_advisory_xact_lock(83731006)");await worker(c,id);
  const v=(await c.query(`INSERT INTO dbo."V3WorkerAvailability" ("UserId","AvailableFrom","AvailableUntil","RecordedBy") VALUES ($1,$2,$3,$4)
  ON CONFLICT ("UserId","AvailableFrom","AvailableUntil") DO NOTHING RETURNING *`,[id,from,until,req.user.id])).rows[0];
  if(!v)throw new ApiError(409,"Availability window already exists; revoke or create a different window.","CONFLICT");
@@ -47,12 +47,12 @@ router.post("/workers/:id/availability",async(req,res,next)=>{try{
 }catch(e){next(e);}});
 router.delete("/workers/:id/availability/:windowId",async(req,res,next)=>{try{
  const id=uuid(req.params.id),windowId=req.params.windowId;if(!/^[1-9]\d{0,17}$/.test(windowId))fail("Valid availability ID required.");
- const row=await withTransaction(req.user.id,async c=>{const old=(await c.query(`SELECT * FROM dbo."V3WorkerAvailability" WHERE "UserId"=$1 AND "Id"=$2 FOR UPDATE`,[id,windowId])).rows[0];if(!old)fail("Availability window not found.");
+ const row=await withTransaction(req.user.id,async c=>{await c.query("SELECT pg_advisory_xact_lock(83731006)");const old=(await c.query(`SELECT * FROM dbo."V3WorkerAvailability" WHERE "UserId"=$1 AND "Id"=$2 FOR UPDATE`,[id,windowId])).rows[0];if(!old)fail("Availability window not found.");
  const v=(await c.query(`UPDATE dbo."V3WorkerAvailability" SET "RevokedAt"=COALESCE("RevokedAt",now()) WHERE "UserId"=$1 AND "Id"=$2 RETURNING *`,[id,windowId])).rows[0];await audit(c,req.user.id,"V3_AVAILABILITY_REVOKE","USER",id,old,v);return v;});res.json({availability:row});
 }catch(e){next(e);}});
 router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
  const id=uuid(req.params.id),b=req.body??{},checks=["materialsReady","equipmentReady","accessReady","authorizationReady"].map(k=>bool(b[k]));
- const row=await withTransaction(req.user.id,async c=>{await pending(c,id);
+ const row=await withTransaction(req.user.id,async c=>{await c.query("SELECT pg_advisory_xact_lock(83731006)");await pending(c,id);
  const old=(await c.query(`SELECT * FROM dbo."V3DispatchReadiness" WHERE "WorkOrderId"=$1`,[id])).rows[0];
  const v=(await c.query(`INSERT INTO dbo."V3DispatchReadiness" ("WorkOrderId","WorkOrderUpdatedAt","MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady","EvidenceReference","VerifiedBy","ExpiresAt")
  SELECT "Id","UpdatedAt",$2,$3,$4,$5,$6,$7,$8 FROM dbo."WorkOrders" WHERE "Id"=$1
@@ -61,7 +61,7 @@ router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
 router.put("/work-orders/:id/external-coordination",async(req,res,next)=>{try{
  const id=uuid(req.params.id),b=req.body??{},coordinator=uuid(b.coordinatorUserId);
  if(!["EMAIL","DOCUMENT","DIRECT_COORDINATION"].includes(b.deliveryChannel))fail("Verified delivery channel required.");
- const row=await withTransaction(req.user.id,async c=>{const w=await pending(c,id);
+ const row=await withTransaction(req.user.id,async c=>{await c.query("SELECT pg_advisory_xact_lock(83731006)");const w=await pending(c,id);
  if(w.RouteType!=="PROCUREMENT"||!w.ProcurementOutcomeId||!["AGENCY","CONTRACTOR","INDIVIDUAL","GROUP"].includes(w.ExecutionType))fail("External Procurement outcome required.");
  await worker(c,coordinator);
  const old=(await c.query(`SELECT * FROM dbo."V3ExternalCoordination" WHERE "WorkOrderId"=$1`,[id])).rows[0];
