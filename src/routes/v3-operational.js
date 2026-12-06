@@ -17,7 +17,9 @@ async function pending(c,id){const w=(await c.query(`SELECT * FROM dbo."WorkOrde
 router.get("/workers/:id",async(req,res,next)=>{try{
   const id=uuid(req.params.id);res.set("Cache-Control","no-store");
   const [skills,availability]=await Promise.all([query(`SELECT * FROM dbo."V3WorkerQualifications" WHERE "UserId"=$1 ORDER BY "SkillId"`,[id]),query(`SELECT * FROM dbo."V3WorkerAvailability" WHERE "UserId"=$1 ORDER BY "AvailableFrom" DESC LIMIT 200`,[id])]);
-  res.json({qualifications:skills.rows,availability:availability.rows});
+  const leaveReady=(await query(`SELECT to_regclass('dbo."V3WorkerLeave"') IS NOT NULL AS ready`)).rows[0]?.ready===true;
+  const leave=leaveReady?(await query(`SELECT * FROM dbo."V3WorkerLeave" WHERE "UserId"=$1 ORDER BY "LeaveFrom" DESC LIMIT 200`,[id])).rows:[];
+  res.json({qualifications:skills.rows,availability:availability.rows,leave,leaveSchemaReady:leaveReady});
 }catch(e){next(e);}});
 router.put("/workers/:id/qualifications/:skillId",async(req,res,next)=>{try{
  const id=uuid(req.params.id),skill=uuid(req.params.skillId),b=req.body??{};
@@ -49,6 +51,30 @@ router.delete("/workers/:id/availability/:windowId",async(req,res,next)=>{try{
  const id=uuid(req.params.id),windowId=req.params.windowId;if(!/^[1-9]\d{0,17}$/.test(windowId))fail("Valid availability ID required.");
  const row=await withTransaction(req.user.id,async c=>{await c.query("SELECT pg_advisory_xact_lock(83731006)");const old=(await c.query(`SELECT * FROM dbo."V3WorkerAvailability" WHERE "UserId"=$1 AND "Id"=$2 FOR UPDATE`,[id,windowId])).rows[0];if(!old)fail("Availability window not found.");
  const v=(await c.query(`UPDATE dbo."V3WorkerAvailability" SET "RevokedAt"=COALESCE("RevokedAt",now()) WHERE "UserId"=$1 AND "Id"=$2 RETURNING *`,[id,windowId])).rows[0];await audit(c,req.user.id,"V3_AVAILABILITY_REVOKE","USER",id,old,v);return v;});res.json({availability:row});
+}catch(e){next(e);}});
+router.post("/workers/:id/leave",async(req,res,next)=>{try{
+ const id=uuid(req.params.id),b=req.body??{},from=date(b.leaveFrom),until=date(b.leaveUntil),reference=evidence(b.evidenceReference);
+ if(until<=from||until<=new Date()||until-from>366*86400000)fail("Leave must end in the future and span at most 366 days.");
+ const row=await withTransaction(req.user.id,async c=>{
+ await c.query("SELECT pg_advisory_xact_lock(83731006)");await worker(c,id);
+ const ready=(await c.query(`SELECT to_regclass('dbo."V3WorkerLeave"') IS NOT NULL AS ready`)).rows[0]?.ready;
+ if(!ready)throw new ApiError(503,"Final V3 migration required.","V3_SCHEMA_NOT_READY");
+ const old=(await c.query(`SELECT * FROM dbo."V3WorkerLeave" WHERE "UserId"=$1 AND "LeaveFrom"=$2 AND "LeaveUntil"=$3 FOR UPDATE`,[id,from,until])).rows[0];
+ if(old&&!old.RevokedAt)throw new ApiError(409,"Leave window already exists.","CONFLICT");
+ const v=(await c.query(`INSERT INTO dbo."V3WorkerLeave" ("UserId","LeaveFrom","LeaveUntil","EvidenceReference","RecordedBy") VALUES ($1,$2,$3,$4,$5)
+ ON CONFLICT ("UserId","LeaveFrom","LeaveUntil") DO UPDATE SET "EvidenceReference"=EXCLUDED."EvidenceReference","RecordedBy"=EXCLUDED."RecordedBy","RecordedAt"=now(),"RevokedAt"=NULL RETURNING *`,[id,from,until,reference,req.user.id])).rows[0];
+ await audit(c,req.user.id,"V3_LEAVE_ADD","USER",id,old,v);return v;});res.status(201).json({leave:row});
+}catch(e){next(e);}});
+router.delete("/workers/:id/leave/:leaveId",async(req,res,next)=>{try{
+ const id=uuid(req.params.id),leaveId=req.params.leaveId;if(!/^[1-9]\d{0,17}$/.test(leaveId))fail("Valid leave ID required.");
+ const row=await withTransaction(req.user.id,async c=>{
+ await c.query("SELECT pg_advisory_xact_lock(83731006)");
+ const ready=(await c.query(`SELECT to_regclass('dbo."V3WorkerLeave"') IS NOT NULL AS ready`)).rows[0]?.ready;
+ if(!ready)throw new ApiError(503,"Final V3 migration required.","V3_SCHEMA_NOT_READY");
+ const old=(await c.query(`SELECT * FROM dbo."V3WorkerLeave" WHERE "UserId"=$1 AND "Id"=$2 FOR UPDATE`,[id,leaveId])).rows[0];
+ if(!old)fail("Leave window not found.");
+ const v=(await c.query(`UPDATE dbo."V3WorkerLeave" SET "RevokedAt"=COALESCE("RevokedAt",now()) WHERE "UserId"=$1 AND "Id"=$2 RETURNING *`,[id,leaveId])).rows[0];
+ await audit(c,req.user.id,"V3_LEAVE_REVOKE","USER",id,old,v);return v;});res.json({leave:row});
 }catch(e){next(e);}});
 router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
  const id=uuid(req.params.id),b=req.body??{},checks=["materialsReady","equipmentReady","accessReady","authorizationReady"].map(k=>bool(b[k]));
