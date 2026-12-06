@@ -93,3 +93,4 @@ jobs:
       - run: node tests/v3-shadow/internal-dispatch.mjs
       - run: node tests/v3-shadow/dispatch-concurrency.mjs
       - run: node tests/v3-shadow/external-dispatch.mjs
+      - run: node tests/v3-shadow/image-authenticity.mjs
