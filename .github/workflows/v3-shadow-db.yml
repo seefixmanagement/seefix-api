@@ -4,12 +4,16 @@ on:
     branches: [main]
     paths:
       - 'db/migrations/2026-12-06-v3-shadow-policy.sql'
+      - 'db/migrations/2026-12-06-v3-operational-facts.sql'
+      - 'src/services/v3-dispatch-*.js'
       - 'tests/v3-shadow/**'
       - '.github/workflows/v3-shadow-db.yml'
   pull_request:
     branches: [main]
     paths:
       - 'db/migrations/2026-12-06-v3-shadow-policy.sql'
+      - 'db/migrations/2026-12-06-v3-operational-facts.sql'
+      - 'src/services/v3-dispatch-*.js'
       - 'tests/v3-shadow/**'
       - '.github/workflows/v3-shadow-db.yml'
 permissions:
@@ -44,3 +48,12 @@ jobs:
       - run: psql -X -v ON_ERROR_STOP=1 -f db/migrations/2026-12-06-v3-shadow-policy.sql
       - run: psql -X -v ON_ERROR_STOP=1 -f db/migrations/2026-12-06-v3-shadow-policy.sql
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/assertions.sql
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.17.1'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/operational-fixture.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -f db/migrations/2026-12-06-v3-operational-facts.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -f db/migrations/2026-12-06-v3-operational-facts.sql
+      - run: node tests/v3-shadow/operational-preview.mjs
