@@ -39,7 +39,7 @@ jobs:
       matrix:
         include:
           - repository: seefixmanagement/seefix-web-admin
-            ref: 8d3576815fabeb2d719a0544b1989c0610b63e36
+            ref: 41a5f83989c2cbe970c95d76255baa6dd12034ab
           - repository: seefixmanagement/seefix-mobile-reporter
             ref: 6bd44dd786ecc32ec0e42d35981ff262e29ba0c1
     steps:

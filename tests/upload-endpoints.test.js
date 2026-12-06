@@ -196,11 +196,12 @@ test("concurrent requests attaching one upload to different record types: exactl
 
 test("server authenticity gate rejects both upload paths and ignores client claims; valid provider evidence binds in transaction",async()=>{
  const oldFetch=globalThis.fetch, original=Buffer.from([255,216,255]),digest=createHash("sha256").update(original).digest("hex");
- Object.assign(process.env,{IMAGE_AUTHENTICITY_ENABLED:"enforce",IMAGE_DETECTOR_URL:"https://detector.example.invalid/check",IMAGE_DETECTOR_KEY:"fixture-key-not-production",IMAGE_DETECTOR_VERSION:"fixture-v1"});
- let verdict="SUSPECTED_SYNTHETIC",wrongDigest=false;
+ Object.assign(process.env,{IMAGE_AUTHENTICITY_ENABLED:"enforce",DEEPAI_IMAGE_SCREENING_APPROVED:"true"});
+ let verdict="SUSPECTED_SYNTHETIC",wrongJob=false;
  globalThis.fetch=async(url,options)=>{
   if(String(url).startsWith("https://res.cloudinary.com/demo/image/upload/v123/"))return new Response(original);
-  if(url==="https://detector.example.invalid/check")return Response.json({sha256:wrongDigest?"0".repeat(64):digest,version:"fixture-v1",status:verdict,score:0.5});
+  if(url==="https://api.deepai.org/ai-image-detector-upload")return Response.json({id:"fixture-job"});
+  if(url==="https://api.deepai.org/ai-image-detector-query")return Response.json({id:wrongJob?"wrong":"fixture-job",status:"done",result:50,result_details:{is_valid:true,final_result:verdict==="PASS"?"Real":"AI-generated",final_label_confidence:90}});
   return oldFetch(url,options);
  };
  try{
@@ -213,15 +214,17 @@ test("server authenticity gate rejects both upload paths and ignores client clai
   assert.equal(b.status,422,await b.clone().text());assert.ok(!db.attached.has(report)&&!db.attached.has(completion));
   assert.equal((await postForm("/api/reports",USERS.reporter,[["images",jpeg(),"a.jpg"],["description","screen rejected"]])).status,422);
   assert.equal((await postForm(workPath,USERS.worker,[["images",jpeg(),"a.jpg"],["repairNotes","screen rejected"]])).status,422);
-  verdict="PASS";wrongDigest=true;
+  verdict="PASS";wrongJob=true;
   const unavailable=await postJson("/api/reports",USERS.reporter,{imagePublicIds:[report],description:"digest mismatch"});
   assert.equal(unavailable.status,503);assert.ok(!db.attached.has(report));
-  wrongDigest=false;
+  wrongJob=false;
   const accepted=await postJson("/api/reports",USERS.reporter,{imagePublicIds:[report],description:"screen accepted"});
   assert.equal(accepted.status,201,await accepted.clone().text());
-  const done=await postJson(workPath,USERS.worker,{imagePublicIds:[completion],repairNotes:"screen accepted"});
+  const mismatch=await postJson(workPath,USERS.worker,{imagePublicIds:[completion],imageDigests:["0".repeat(64)],repairNotes:"digest mismatch"});
+  assert.equal(mismatch.status,409);assert.equal((await mismatch.json()).error.code,"IMAGE_DIGEST_MISMATCH");assert.ok(!db.attached.has(completion));
+  const done=await postJson(workPath,USERS.worker,{imagePublicIds:[completion],imageDigests:[digest],repairNotes:"screen accepted"});
   assert.equal(done.status,200,await done.clone().text());
   assert.ok(db.attached.has(report)&&db.attached.has(completion));
   assert.ok(db.log.some(x=>x.includes('UPDATE dbo."ImageAuthenticityChecks" SET "EntityId"')));
- }finally{globalThis.fetch=oldFetch;process.env.IMAGE_AUTHENTICITY_ENABLED="off";}
+ }finally{globalThis.fetch=oldFetch;process.env.IMAGE_AUTHENTICITY_ENABLED="off";delete process.env.DEEPAI_IMAGE_SCREENING_APPROVED;}
 });

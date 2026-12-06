@@ -387,7 +387,7 @@ router.post(
             resourceType: "image",
           }),
         );
-      const screening=await screenUploads(req.user,"completion-image",images,{declaredDigests:imagePublicIds==null?files.map(f=>createHash("sha256").update(f.buffer).digest("hex")):null});
+      const screening=await screenUploads(req.user,"completion-image",images,{declaredDigests:imagePublicIds==null?files.map(f=>createHash("sha256").update(f.buffer).digest("hex")):req.body?.imageDigests??null});
       const row = await withTransaction(req.user.id, async (c) => {
         await c.query("SELECT pg_advisory_xact_lock(83731006)");
         const current=(await c.query('SELECT * FROM "dbo"."WorkOrders" WHERE "Id"=$1 FOR UPDATE',[wo.Id])).rows[0];
