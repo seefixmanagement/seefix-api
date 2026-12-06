@@ -47,8 +47,10 @@ try{
  const saved=await call("POST","/history",h);assert.equal(saved.status,201,JSON.stringify(saved.body));
  assert.equal((await call("POST","/history",h)).status,409);
  assert.equal((await call("GET","/search?q=fixturehistorical")).body.history[0].id,saved.body.id);
+ assert.equal((await query('SELECT dbo."V3VerifiedHistoricalReferenceCount"($1) AS n',[candidate.category])).rows[0].n,1);
  await query('UPDATE dbo."WorkOrders" SET "UpdatedAt"=clock_timestamp()+interval \'1 second\' WHERE "Id"=$1',[candidate.id]);
  assert.equal((await call("GET","/search?q=fixturehistorical")).body.history.length,0);
+ assert.equal((await query('SELECT dbo."V3VerifiedHistoricalReferenceCount"($1) AS n',[candidate.category])).rows[0].n,0);
  assert.equal((await call("DELETE","/HISTORY/"+saved.body.id)).status,200);
  assert.equal((await call("GET","/search?q=fixturehistorical")).body.history.length,0);
  const audit=await query('SELECT count(*)::int AS n FROM dbo."AuditLogs" WHERE "Action"=\'V3_HISTORICAL_KNOWLEDGE\'');
