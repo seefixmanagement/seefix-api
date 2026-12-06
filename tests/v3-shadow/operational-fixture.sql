@@ -22,3 +22,11 @@ INSERT INTO dbo."ProcurementHandoffs" VALUES ('60000000-0000-0000-0000-000000000
 INSERT INTO dbo."ProcurementOutcomes" VALUES ('70000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000002','60000000-0000-0000-0000-000000000001','CONTRACTOR','Fixture Contractor',NULL,'Fixture External Lead','external@example.invalid');
 INSERT INTO dbo."WorkOrders" ("Id","WorkOrderNo","ReportId","Status","ExecutionType","RouteType","MaintenanceReviewId","MaintenanceRequestId","ProcurementOutcomeId","PlannedStartAt","PlannedLaborHours","PlannedCrewSize")
 VALUES ('50000000-0000-0000-0000-000000000002','WO-FIXTURE-EXTERNAL','00000000-0000-0000-0000-000000000001','PENDING_ASSIGNMENT','CONTRACTOR','PROCUREMENT','30000000-0000-0000-0000-000000000002','40000000-0000-0000-0000-000000000002','70000000-0000-0000-0000-000000000001',now()+interval '1 hour',2,1);
+
+-- Current-schema decision columns used by the V3 decision revision functions.
+ALTER TABLE dbo."Reports" ADD COLUMN "UpdatedAt" timestamptz DEFAULT now(),ADD COLUMN "AssessmentJson" jsonb,ADD COLUMN "LocationId" uuid,ADD COLUMN "AiAnalysisCertainty" text;
+ALTER TABLE dbo."MaintenanceRequests" ADD COLUMN "EffectiveCategory" text,ADD COLUMN "RequiredService" text,ADD COLUMN "RequiredCapability" text,ADD COLUMN "ScopeOfWork" text;
+ALTER TABLE dbo."WorkOrders" ADD COLUMN "CompletionSubmittedAt" timestamptz,ADD COLUMN "CompletionAssessmentJson" jsonb;
+CREATE TABLE dbo."ReportImages" ("Id" uuid DEFAULT gen_random_uuid() PRIMARY KEY,"ReportId" uuid,"CloudinaryAssetId" text,"PublicId" text,"Version" bigint,"CreatedAt" timestamptz DEFAULT now());
+CREATE TABLE dbo."WorkOrderImages" ("Id" uuid DEFAULT gen_random_uuid() PRIMARY KEY,"WorkOrderId" uuid,"ImageType" text,"CloudinaryAssetId" text,"PublicId" text,"Version" bigint,"CreatedAt" timestamptz DEFAULT now());
+CREATE TABLE dbo."ReportDuplicateCandidates" ("Id" uuid DEFAULT gen_random_uuid() PRIMARY KEY,"SourceReportId" uuid,"CandidateReportId" uuid,"Status" text);
