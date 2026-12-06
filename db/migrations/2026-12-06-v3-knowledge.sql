@@ -61,4 +61,17 @@ SELECT COALESCE(jsonb_agg(jsonb_build_object('source_id',d."SourceKey",'version'
 FROM matches m JOIN dbo."V3KnowledgeDocuments" d ON d."Id"=m."DocumentId";
 
 $fn$;
+CREATE OR REPLACE FUNCTION dbo."V3VerifiedHistoricalReferenceCount"(category_name text)
+RETURNS integer LANGUAGE sql STABLE AS $fn$
+-- Advisory aggregate only. No case summary, identity or operational authority.
+SELECT count(*)::integer FROM (
+ SELECT h."Id" FROM dbo."V3HistoricalKnowledge" h
+ JOIN dbo."WorkOrders" w ON w."Id"=h."WorkOrderId" AND w."Status"='COMPLETED'
+ JOIN dbo."Reports" r ON r."Id"=w."ReportId" AND r."Status"='RESOLVED'
+ JOIN dbo."Users" u ON u."Id"=h."VerifiedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
+ WHERE h."RevokedAt" IS NULL AND h."Category"=category_name
+ AND h."SourceRevision"=dbo."V3CompletionRevision"(w."Id")
+ LIMIT 100
+) eligible;
+$fn$;
 COMMIT;
