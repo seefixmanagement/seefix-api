@@ -7,6 +7,13 @@ import {knowledgeReady,ingestKnowledge,revokeKnowledge,recordHistoricalKnowledge
 const router=Router();
 router.use(requireAuth,requireRoles("ADMIN","MAINTENANCE_SUPERVISOR","MAINTENANCE_STAFF"));
 const supervisor=requireRoles("ADMIN","MAINTENANCE_SUPERVISOR");
+router.get("/catalog",async(req,res,next)=>{try{
+ const q=typeof req.query.q==="string"?req.query.q.trim().toLowerCase():null;
+ if(q===null||q.length>200)throw new ApiError(400,"Search term must be at most 200 characters.","VALIDATION_ERROR");
+ const catalog=JSON.parse(await readFile(new URL("../../docs/v3-defect-catalog-draft-v2.json",import.meta.url),"utf8"));
+ const items=catalog.items.filter(x=>!q||[x.defectCode.replaceAll("_"," "),x.category,x.observation,x.conditions,x.reviewFocus,x.capability].filter(Boolean).join(" ").toLowerCase().includes(q));
+ res.set("Cache-Control","no-store");res.json({version:catalog.version,status:catalog.status,advisoryOnly:true,total:items.length,items:items.slice(0,25)});
+}catch(e){next(e);}});
 router.get("/search",async(req,res,next)=>{try{
  res.set("Cache-Control","no-store");res.json(await retrieveKnowledge({query},req.query.q,req.query.limit===undefined?6:Number(req.query.limit)));
 }catch(e){next(e);}});
