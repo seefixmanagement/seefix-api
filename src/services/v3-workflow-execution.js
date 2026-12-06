@@ -2,6 +2,7 @@ import { pool } from "../database.js";
 import { ApiError } from "../errors.js";
 import { dispatchPreview } from "./v3-dispatch-preview.js";
 import { assignWorkOrder } from "./work-order-assignment.js";
+import { activePolicy } from "./v3-policy-governance.js";
 import { dispatchExternal } from "./v3-external-dispatch.js";
 import { createNotification } from "./notifications.js";
 export const SYSTEM_ACTOR="f3000000-0000-4000-8000-000000000001";
@@ -26,7 +27,8 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
    await finish(c,job,owner,attempt,"WAITING_DEPENDENCY","Automation paused in MANUAL mode.");
    await c.query("COMMIT");return {status:"WAITING_DEPENDENCY"};
   }
-  const approved=control?.Mode==="AUTONOMOUS"&&control.active===true&&
+  const matrix=control?.Mode==="AUTONOMOUS"?await activePolicy(c):null;
+  const approved=!!matrix&&matrix.ApprovalReference===control.ApprovalReference&&new Date(matrix.ExpiresAt).getTime()>=new Date(control.ExpiresAt).getTime()&&control?.Mode==="AUTONOMOUS"&&control.active===true&&
    ["ADMIN","MAINTENANCE_SUPERVISOR"].includes(control.role)&&Date.parse(control.ExpiresAt)>Date.now();
   const enabled=approved&&(control.InternalDispatchEnabled===true||control.ExternalDispatchEnabled===true);
   if(!enabled||job.TaskType!=="DISPATCH"){
