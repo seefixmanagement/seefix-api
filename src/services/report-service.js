@@ -1,3 +1,4 @@
+import { screenUploads, bindImageChecks } from "./v3-image-authenticity.js";
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
 import { withTransaction, query } from "../database.js";
@@ -124,7 +125,7 @@ export async function findClientReport(q, userId, clientReportId, requestHash) {
  * report the first attempt created (`replayed: true`) without claiming uploads or notifying again.
  */
 export async function createReport(user, fields, { files = [], imagePublicIds, clientReportId = null, imageDigests } = {}) {
-  if (!clientReportId) return createNewReport(user, fields, { files, imagePublicIds });
+  if (!clientReportId) return createNewReport(user, fields, { files, imagePublicIds, declaredDigests:imagePublicIds==null?files.map(f=>sha256(f.buffer)):null });
 
   const imageCount = imagePublicIds != null ? (Array.isArray(imagePublicIds) ? imagePublicIds.length : 0) : files.length;
   // Multipart sends the bytes, so the server digests them itself.
@@ -135,7 +136,7 @@ export async function createReport(user, fields, { files = [], imagePublicIds, c
   const existing = await findClientReport(query, user.id, clientReportId, requestHash);
   if (existing) return existing;
   try {
-    return await createNewReport(user, fields, { files, imagePublicIds, clientReportId, requestHash });
+    return await createNewReport(user, fields, { files, imagePublicIds, clientReportId, requestHash, declaredDigests:digests });
   } catch (error) {
     // A concurrent attempt with the same ID may have committed after the lookup above. Ours then fails on its
     // report, its uploads or the unique index; return that report instead. Anything else is a real conflict.
@@ -148,7 +149,7 @@ export async function createReport(user, fields, { files = [], imagePublicIds, c
   }
 }
 
-async function createNewReport(user, fields, { files = [], imagePublicIds, clientReportId = null, requestHash = null }) {
+async function createNewReport(user, fields, { files = [], imagePublicIds, clientReportId = null, requestHash = null, declaredDigests = null }) {
   // Quick check before Cloudinary uploads. The transactional recheck and
   // database unique index remain authoritative for concurrent requests.
   await assertNoActiveReport(query, user.id);
@@ -172,6 +173,7 @@ async function createNewReport(user, fields, { files = [], imagePublicIds, clien
       uploaded = ownUploads;
     }
 
+    const screening=await screenUploads(user,"report-image",uploaded,{declaredDigests});
     const report = await withTransaction(user.id, async (client) => {
       // Serialize report creation by Reporter across concurrent HTTP workers.
       // This lock is only a performance improvement; the partial unique index
@@ -213,6 +215,7 @@ async function createNewReport(user, fields, { files = [], imagePublicIds, clien
       );
 
       const row = inserted.rows[0];
+      await bindImageChecks(client,user,"report-image",row.id,uploaded,screening);
 
       for (let i = 0; i < uploaded.length; i += 1) {
         const image = reportImageRecord(uploaded[i], i === 0);
