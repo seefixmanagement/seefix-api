@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { dispatchPreview } from "../services/v3-dispatch-preview.js";
 import { assignWorkOrder } from "../services/work-order-assignment.js";
+import { currentExternalDispatch, externalDispatchSchemaReady, recordExternalDelivery } from "../services/v3-external-dispatch.js";
 import { workOrderAccess, reservationSchemaReady } from "../services/work-order-access.js";
 import { config } from "../config.js";
 import { query, withTransaction } from "../database.js";
@@ -43,8 +44,9 @@ router.get("/", WORK_ROLES, cachedGet({ domains: ["work_orders", "reports"], sco
     const paging = pageParams(req.query);
     const crewAccess = req.user.role==="WORKER"&&await reservationSchemaReady();
     const crewScope=crewAccess?` OR EXISTS (SELECT 1 FROM dbo."V3DispatchReservations" rr WHERE rr."WorkOrderId"=wo."Id" AND rr."UserId"=$2 AND rr."ReleasedAt" IS NULL AND wo."Status" NOT IN (\'COMPLETED\',\'CANCELLED\'))`:"";
+    const externalScope=req.user.role==="WORKER"&&await externalDispatchSchemaReady({query})?` OR EXISTS (SELECT 1 FROM dbo."V3ExternalDispatches" ed WHERE ed."WorkOrderId"=wo."Id" AND ed."AssignedAt"=wo."AssignedAt" AND ed."ProcurementOutcomeId"=wo."ProcurementOutcomeId" AND ed."CoordinatorUserId"=$2 AND wo."Status" NOT IN (\'COMPLETED\',\'CANCELLED\'))`:"";
     const r = await query(
-      `SELECT wo."Id" AS id,wo."WorkOrderNo" AS "workOrderNo",wo."Status" AS status,wo."AssignedPartyName" AS "assignedPartyName",wo."ResponsibleLeadName" AS "responsibleLeadName",wo."PlannedStartAt" AS "plannedStartAt",wo."Deadline" AS deadline,wo."CompletionAgentStatus" AS "completionAgentStatus",wo."CreatedAt" AS "createdAt",r."ReportNo" AS "reportNo",mr."RequestNo" AS "requestNo" FROM "dbo"."WorkOrders" wo JOIN "dbo"."Reports" r ON r."Id"=wo."ReportId" JOIN "dbo"."MaintenanceRequests" mr ON mr."Id"=wo."MaintenanceRequestId" WHERE ($1::text IS NULL OR wo."Status"=$1) AND ($2::uuid IS NULL OR wo."ResponsibleLeadUserId"=$2${crewScope}) ORDER BY wo."CreatedAt" DESC, wo."Id" DESC LIMIT $3 OFFSET $4`,
+      `SELECT wo."Id" AS id,wo."WorkOrderNo" AS "workOrderNo",wo."Status" AS status,wo."AssignedPartyName" AS "assignedPartyName",wo."ResponsibleLeadName" AS "responsibleLeadName",wo."PlannedStartAt" AS "plannedStartAt",wo."Deadline" AS deadline,wo."CompletionAgentStatus" AS "completionAgentStatus",wo."CreatedAt" AS "createdAt",r."ReportNo" AS "reportNo",mr."RequestNo" AS "requestNo" FROM "dbo"."WorkOrders" wo JOIN "dbo"."Reports" r ON r."Id"=wo."ReportId" JOIN "dbo"."MaintenanceRequests" mr ON mr."Id"=wo."MaintenanceRequestId" WHERE ($1::text IS NULL OR wo."Status"=$1) AND ($2::uuid IS NULL OR wo."ResponsibleLeadUserId"=$2${crewScope}${externalScope}) ORDER BY wo."CreatedAt" DESC, wo."Id" DESC LIMIT $3 OFFSET $4`,
       [
         req.query.status || null,
         req.user.role === "WORKER" ? req.user.id : null,
@@ -77,6 +79,14 @@ router.get("/:id/dispatch-preview", ASSIGN_ROLES, async (req,res,next)=>{
     res.json({preview});
   } catch(e){next(e);}
 });
+router.get("/:id/external-delivery",WORK_ROLES,async(req,res,next)=>{try{
+ await workOrderAccess(req.params.id,req.user,{readOnly:true});
+ res.set("Cache-Control","no-store");res.json({delivery:await currentExternalDispatch({query},req.params.id)});
+}catch(e){next(e);}});
+router.put("/:id/external-delivery",WORK_ROLES,async(req,res,next)=>{try{
+ const delivery=await withTransaction(req.user.id,c=>recordExternalDelivery(c,{id:req.params.id,user:req.user,step:req.body?.step,reference:req.body?.reference}));
+ res.json({delivery});
+}catch(e){next(e);}});
 router.get("/:id", WORK_ROLES, async (req, res, next) => {
   try {
     const {workOrder:wo,accessMode}=await workOrderAccess(req.params.id,req.user,{readOnly:true});
@@ -128,9 +138,12 @@ router.post("/:id/start", WORK_ROLES, async (req, res, next) => {
     await assertWorkAccess(req.params.id, req.user);
     const r = await withTransaction(req.user.id, async (c) => {
       await c.query("SELECT pg_advisory_xact_lock(83731006)");
+      await workOrderAccess(req.params.id,req.user,{db:c});
+      const external=await currentExternalDispatch(c,req.params.id);
+      if(external&&external.Status!=="ACKNOWLEDGED")throw new ApiError(409,"External delivery and acknowledgment required before starting work.","V3_EXTERNAL_ACK_REQUIRED");
       const result = await c.query(
-        `UPDATE "dbo"."WorkOrders" SET "Status"='IN_PROGRESS',"StartedBy"=COALESCE("StartedBy",$2),"StartedAt"=COALESCE("StartedAt",NOW()),"UpdatedAt"=NOW() WHERE "Id"=$1 AND "Status"='ASSIGNED' AND ($3::uuid IS NULL OR "ResponsibleLeadUserId"=$3) RETURNING *`,
-        [req.params.id, req.user.id, req.user.role==="WORKER"?req.user.id:null],
+        `UPDATE "dbo"."WorkOrders" SET "Status"='IN_PROGRESS',"StartedBy"=COALESCE("StartedBy",$2),"StartedAt"=COALESCE("StartedAt",NOW()),"UpdatedAt"=NOW() WHERE "Id"=$1 AND "Status"='ASSIGNED' RETURNING *`,
+        [req.params.id, req.user.id],
       );
       const started = result.rows[0];
       if (started) {
