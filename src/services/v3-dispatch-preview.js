@@ -32,6 +32,8 @@ export async function dispatchPreview(client,id) {
     FROM dbo."MaintenanceRequestSkills" m LEFT JOIN dbo."Skills" s ON s."Id"=m."SkillId"
     WHERE m."MaintenanceRequestId"=$1`,[order.MaintenanceRequestId])).rows;
   // Exclude workers on ANY unfinished assignment, even where its schedule is missing.
+  const leaveReady=(await client.query(`SELECT to_regclass('dbo."V3WorkerLeave"') IS NOT NULL AS ready`)).rows[0]?.ready;
+  if(!leaveReady)return {action:"HUMAN_REVIEW",reason:"Final V3 leave/shift schema not installed; dispatch eligibility is not fully verified.",executionAllowed:false};
   const workers=(await client.query(`SELECT u."Id",u."Role",u."IsActive",
     EXISTS (SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"<>$1 AND w."Status" NOT IN ('COMPLETED','CANCELLED')
       AND (w."ResponsibleLeadUserId"=u."Id" OR EXISTS (SELECT 1 FROM dbo."WorkOrderPeople" p WHERE p."WorkOrderId"=w."Id" AND p."UserId"=u."Id"))) AS "Busy",
@@ -42,6 +44,8 @@ export async function dispatchPreview(client,id) {
       WHERE q."UserId"=u."Id" AND q."RevokedAt" IS NULL AND q."ExpiresAt">now()),'[]'::jsonb) AS skills,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('AvailableFrom',a."AvailableFrom",'AvailableUntil',a."AvailableUntil",'RevokedAt',a."RevokedAt"))
       FROM dbo."V3WorkerAvailability" a WHERE a."UserId"=u."Id" AND a."RevokedAt" IS NULL AND a."AvailableUntil">now()),'[]'::jsonb) AS availability
+    ,COALESCE((SELECT jsonb_agg(jsonb_build_object('LeaveFrom',l."LeaveFrom",'LeaveUntil',l."LeaveUntil",'RevokedAt',l."RevokedAt"))
+      FROM dbo."V3WorkerLeave" l WHERE l."UserId"=u."Id" AND l."RevokedAt" IS NULL AND l."LeaveUntil">now()),'[]'::jsonb) AS leave
     FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')`,[id])).rows;
   return recommendDispatch({order,requirements,workers,readiness:ready,external});
 }
