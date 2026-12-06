@@ -135,7 +135,17 @@ jobs:
       - run: node tests/automation-shadow/workflow-concurrency.mjs
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/dispatch-business-fixture.sql
       - run: node tests/automation-shadow/policy-governance.mjs
+      - name: Check out pinned public Worker for integration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: seefixmanagement/seefix-worker
+          ref: 0a8e8e5b39835200a32ea2baa6a3855b38f1bc5b
+          path: .ci-worker
+          persist-credentials: false
+      - run: npm ci --prefix .ci-worker --no-audit --no-fund
       - run: node tests/automation-shadow/internal-dispatch.mjs
+        env:
+          SEEFIX_WORKER_CHECKOUT: ${{ github.workspace }}/.ci-worker
       - run: node tests/automation-shadow/dispatch-concurrency.mjs
       - run: node tests/automation-shadow/external-dispatch.mjs
       - run: node tests/automation-shadow/image-authenticity.mjs

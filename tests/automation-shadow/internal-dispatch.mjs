@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import express from "express";
 import { once } from "node:events";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 if(process.env.PGDATABASE!=="seefix_shadow_test"||process.env.PGHOST!=="localhost")throw Error("Not a disposable database");
 process.env.DATABASE_URL="postgresql://test:fixture-only@localhost:5432/seefix_shadow_test";
 process.env.DATABASE_SSLMODE="disable";
@@ -14,7 +16,7 @@ const {errorHandler}=await import("../../src/middleware/errors.js");
 const {query,pool,withTransaction}=await import("../../src/database.js");
 const {assignWorkOrder}=await import("../../src/services/work-order-assignment.js");
 const {SYSTEM_ACTOR}=await import("../../src/services/automation-workflow-execution.js");
-const app=express();app.use(express.json());app.use("/workflow",router);app.use(errorHandler);
+const app=express();app.use(express.json());app.use("/workflow",router);app.use("/api/automation/workflow",router);app.use(errorHandler);
 const server=app.listen(0,"127.0.0.1");await once(server,"listening");
 const base="http://127.0.0.1:"+server.address().port+"/workflow";
 const worker="10000000-0000-0000-0000-000000000001",supervisor="10000000-0000-0000-0000-000000000002",skill="20000000-0000-0000-0000-000000000001";
@@ -41,7 +43,28 @@ try{
  await query('INSERT INTO dbo."WorkerAvailability" ("UserId","AvailableFrom","AvailableUntil","RecordedBy") VALUES ($1,now(),now()+interval \'1 day\',$2)',[worker,supervisor]);
  await query(`INSERT INTO dbo."DispatchReadiness" ("WorkOrderId","WorkOrderUpdatedAt","MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady","EvidenceReference","VerifiedBy","ExpiresAt")
  SELECT "Id","UpdatedAt",true,true,true,true,'fixture readiness',$2,now()+interval '1 day' FROM dbo."WorkOrders" WHERE "Id"=$1`,[wo,supervisor]);
- const shadow=await claim();const sh=await send("POST","/execute",shadow,machine);assert.equal(sh.status,200,JSON.stringify(sh.body));assert.equal((await state()).Status,"PENDING_ASSIGNMENT");
+ // Exercise the actual pinned Worker against real PostgreSQL and HTTP, not a mock transport.
+ if(process.env.SEEFIX_WORKER_CHECKOUT){
+  const moduleUrl=p=>pathToFileURL(resolve(process.env.SEEFIX_WORKER_CHECKOUT,p)).href;
+  const {runOnce,callExecutionApi}=await import(moduleUrl("src/jobs/automation-workflow/index.js"));
+  const {monitoredPass}=await import(moduleUrl("src/jobs/automation-heartbeat.js"));
+  const {pool:workerPool}=await import(moduleUrl("src/database.js"));
+  try{
+   await query('SELECT dbo."AutomationDiscoverWorkflowJobs"()');
+   await query('UPDATE dbo."AutomationWorkflowJobs" SET "Priority"=2000000 WHERE "EntityId"=$1 AND "Status"=\'PENDING\'',[wo]);
+   const pass=await monitoredPass({q:query,owner,lane:"WORKFLOW",pass:()=>runOnce({q:query,workerId:owner,execute:lease=>callExecutionApi({...lease,baseUrl:"http://127.0.0.1:"+server.address().port,key:process.env.AUTOMATION_EXECUTION_KEY})})});
+   assert.equal(pass.processed,1,JSON.stringify(pass));
+   assert.ok(pass.jobId);
+   const advice=(await query('SELECT "Mode" FROM dbo."AutomationJobAdvice" WHERE "JobId"=$1',[pass.jobId])).rows[0];
+   assert.equal(advice.Mode,"SHADOW");
+   const heartbeat=(await query('SELECT "Lane","Passes","Processed" FROM dbo."AutomationWorkerHeartbeats" WHERE "WorkerId"=$1',[owner])).rows[0];
+   assert.equal(heartbeat.Lane,"WORKFLOW");assert.equal(Number(heartbeat.Passes),1);assert.equal(Number(heartbeat.Processed),1);
+   console.log("Pinned Worker -> PostgreSQL claim -> real API -> shadow advice and heartbeat passed.");
+  }finally{await workerPool.end();}
+ }else{
+  const shadow=await claim();const sh=await send("POST","/execute",shadow,machine);assert.equal(sh.status,200,JSON.stringify(sh.body));
+ }
+ assert.equal((await state()).Status,"PENDING_ASSIGNMENT");
  assert.equal((await send("PUT","/control",{mode:"AUTONOMOUS",internalDispatchEnabled:true},auth(supervisor))).status,400);
  const approved=await send("PUT","/control",{mode:"AUTONOMOUS",internalDispatchEnabled:true,approvalReference:"Fixture institutional policy DP-001",expiresAt:new Date(Date.now()+86400000).toISOString()},auth(supervisor));assert.equal(approved.status,200,JSON.stringify(approved.body));
  // Force a real wait, then update readiness and rediscover the new revision.
