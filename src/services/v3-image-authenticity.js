@@ -4,7 +4,11 @@ import { query } from "../database.js";
 import { config } from "../config.js";
 const LIMIT=10*1024*1024;
 const sha=bytes=>createHash("sha256").update(bytes).digest("hex");
-export const authenticityEnforced=(env=process.env)=>env.V3_IMAGE_AUTHENTICITY==="enforce";
+export function authenticityEnforced(env=process.env){
+ const mode=env.V3_IMAGE_AUTHENTICITY??"off";
+ if(!["off","enforce"].includes(mode))throw new ApiError(503,"Invalid image screening configuration.","IMAGE_SCREENING_UNAVAILABLE");
+ return mode==="enforce";
+}
 export function detectorSettings(env=process.env){
  if(!authenticityEnforced(env))return null;
  let url;
@@ -50,6 +54,8 @@ export function originalImageUrl(resource,cloudName=config.cloudinaryCloudName){
 export async function screenUploads(user,purpose,resources,{env=process.env,fetcher=fetch,q=query,cloudName=config.cloudinaryCloudName,declaredDigests=null}={}){
  const settings=detectorSettings(env);
  if(!settings)return [];
+ if(!["report-image","completion-image"].includes(purpose)||!Array.isArray(resources)||resources.length<1||resources.length>5)throw new ApiError(400,"Valid image evidence batch required.","VALIDATION_ERROR");
+ if(declaredDigests&&(!Array.isArray(declaredDigests)||declaredDigests.length!==resources.length||declaredDigests.some(d=>typeof d!=="string"||!/^[0-9a-f]{64}$/.test(d))))throw new ApiError(400,"Invalid image digest list.","VALIDATION_ERROR");
  const checks=[];
  for(let i=0;i<resources.length;i++){
   const r=resources[i];let bytes;
