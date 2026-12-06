@@ -1,0 +1,30 @@
+name: SEEFIX consolidated regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/full-regression.yml'
+permissions:
+  contents: read
+jobs:
+  api:
+    uses: ./.github/workflows/seefix-ci.yml
+  workflow-mutations:
+    uses: ./.github/workflows/automation-shadow-db.yml
+  cross-component:
+    uses: ./.github/workflows/release-regression.yml
+  regression-gate:
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [api, workflow-mutations, cross-component]
+    env:
+      API_RESULT: ${{ needs.api.result }}
+      WORKFLOW_RESULT: ${{ needs.workflow-mutations.result }}
+      COMPONENT_RESULT: ${{ needs.cross-component.result }}
+    steps:
+      - name: Require all automated code and fixture suites
+        run: |
+          printf 'API: %s\nWorkflow mutations: %s\nCross-component: %s\n' "$API_RESULT" "$WORKFLOW_RESULT" "$COMPONENT_RESULT"
+          test "$API_RESULT" = success && test "$WORKFLOW_RESULT" = success && test "$COMPONENT_RESULT" = success
+          printf 'Scope: CI code, fixture business mutations and cross-component contracts. Live autonomous activation and model accuracy are NOT certified.\n'

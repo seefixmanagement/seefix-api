@@ -1,5 +1,6 @@
 name: Automation shadow policy database tests
 on:
+  workflow_call:
   push:
     branches: [main]
     paths:
