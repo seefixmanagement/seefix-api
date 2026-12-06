@@ -297,7 +297,7 @@ BEGIN
     ORDER BY c.priority DESC NULLS LAST,c.created,c.id,c.phase
     LIMIT 1
   ), evaluated AS (
-    SELECT i.*,m.actions,m.ids,m.reason
+    SELECT i.*,m.actions,m.ids,m.reason,m.action_count
     FROM next_item i CROSS JOIN LATERAL (
       SELECT count(DISTINCT x.rule->>'action') AS action_count,
         min(x.rule->>'action') AS actions,
@@ -311,13 +311,11 @@ BEGIN
   )
   INSERT INTO "dbo"."V3ShadowDecisions" ("EntityId","ReferenceNo","Phase","PolicyVersion","Facts","FactHash","Action","RuleIds","Reason","Priority")
     SELECT id,ref,phase,version,facts,fingerprint,
-      CASE WHEN jsonb_array_length(ids)=1 THEN actions
-        WHEN reason='Conflicting policy matches.' OR jsonb_array_length(ids)=0 THEN 'HUMAN_REVIEW'
-        ELSE actions END,ids,reason,priority
+      CASE WHEN action_count=1 THEN actions ELSE 'HUMAN_REVIEW' END,ids,reason,priority
     FROM evaluated
   ON CONFLICT ("Phase","EntityId","PolicyVersion","FactHash") DO NOTHING;
   GET DIAGNOSTICS n = ROW_COUNT;
   RETURN n;
-END
+END;
 $fn$;
 COMMIT;
