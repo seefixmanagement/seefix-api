@@ -40,5 +40,18 @@ try{
  const read=await send("GET","");assert.equal(read.status,200);assert.equal(read.body.qualifications.length,1);assert.equal(read.body.availability.length,1);
  const audit=await query('SELECT count(*)::integer AS n FROM dbo."AuditLogs" WHERE "ActorUserId"=$1',[supervisor]);
  assert.equal(audit.rows[0].n,6);
- console.log("Operational CRUD, RBAC, validation, revocation and audit passed.");
+ const leave={leaveFrom:availability.availableFrom,leaveUntil:availability.availableUntil,evidenceReference:"Approved fixture leave"};
+ assert.equal((await send("POST","/leave",leave,token(worker,"WORKER"))).status,403);
+ assert.equal((await send("POST","/leave",{...leave,evidenceReference:""})).status,400);
+ assert.equal((await send("POST","/leave",{...leave,leaveUntil:leave.leaveFrom})).status,400);
+ const saved=await send("POST","/leave",leave);assert.equal(saved.status,201,JSON.stringify(saved.body));
+ assert.equal((await send("POST","/leave",leave)).status,409);
+ const leaveId=saved.body.leave.Id;
+ assert.ok((await send("DELETE","/leave/"+leaveId)).body.leave.RevokedAt);
+ const restored=await send("POST","/leave",leave);assert.equal(restored.status,201);
+ assert.equal(restored.body.leave.Id,leaveId);assert.equal(restored.body.leave.RevokedAt,null);
+ await send("DELETE","/leave/"+leaveId);
+ const final=await send("GET","");assert.equal(final.body.leaveSchemaReady,true);assert.equal(final.body.leave.length,1);assert.ok(final.body.leave[0].RevokedAt);
+ assert.equal((await query('SELECT count(*)::int AS n FROM dbo."AuditLogs" WHERE "Action" IN (\'V3_LEAVE_ADD\',\'V3_LEAVE_REVOKE\')')).rows[0].n,4);
+ console.log("Operational CRUD, RBAC, validation, revocation, leave overrides and audit passed.");
 }finally{await new Promise(resolve=>server.close(resolve));await pool.end();}
