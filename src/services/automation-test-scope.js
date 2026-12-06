@@ -16,7 +16,9 @@ export function validateTestGrant(input,now=Date.now()){
  if(!Array.isArray(paths)||!paths.length||new Set(paths).size!==paths.length||paths.some(p=>!["ROUTING","DISPATCH","COMPLETION"].includes(p)))throw Error("Only routing, internal dispatch and completion test paths allowed.");
  const expiry=Date.parse(input.expiresAt);
  if(typeof input.expiresAt!=="string"||!Number.isFinite(expiry)||expiry<=now||expiry>now+3600000)throw Error("Test grant must expire within one hour.");
- return {reportIds:ids.map(id=>id.toLowerCase()),paths:[...paths],approvalReference:input.approvalReference,expiresAt:new Date(expiry).toISOString()};
+ const grantId=input.grantId;
+ if(grantId!==undefined&&(typeof grantId!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(grantId)))throw Error("Invalid regression grant identity.");
+ return {reportIds:ids.map(id=>id.toLowerCase()),paths:[...paths],approvalReference:input.approvalReference,expiresAt:new Date(expiry).toISOString(),...(grantId?{grantId:grantId.toLowerCase()}:{})};
 }
 
 export function grantAllows(grant,task,reportId,now=Date.now()){

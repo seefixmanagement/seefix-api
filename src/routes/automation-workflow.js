@@ -1,5 +1,5 @@
 import { runSafetyOnce,operationalSchemaReady,evidenceReviewQueue,recordEvidenceReview } from "../services/automation-observability.js";
-import { createHash,timingSafeEqual } from "node:crypto";
+import { createHash,timingSafeEqual,randomUUID } from "node:crypto";
 import { Router } from "express";
 import { query,withTransaction } from "../database.js";
 import { ApiError } from "../errors.js";
@@ -44,6 +44,8 @@ router.put("/control",async(req,res,next)=>{try{
  const hybrid=b.hybridDispatchEnabled??false;if(typeof hybrid!=="boolean")throw new ApiError(400,"Explicit hybrid dispatch setting required.","VALIDATION_ERROR");
  const enabled=b.internalDispatchEnabled||external||routing||completion||hybrid;
  let testGrant=null;
+ const clearId=b.clearTestGrantId;
+ if(clearId!==undefined&&(typeof clearId!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(clearId)||mode!=="SHADOW"||enabled||b.testExecution!=null))throw new ApiError(400,"Invalid conditional test grant clearance.","VALIDATION_ERROR");
  if(b.testExecution!=null){
   if(mode!=="SHADOW"||enabled||req.user.role!=="ADMIN"||!executionEnabled())throw new ApiError(400,"Scoped regression requires an Admin, SHADOW mode, all global paths off and machine configuration.","AUTOMATION_APPROVAL_REQUIRED");
   try{testGrant=validateTestGrant(b.testExecution);}catch(e){throw new ApiError(400,e.message,"VALIDATION_ERROR");}
@@ -59,13 +61,15 @@ router.put("/control",async(req,res,next)=>{try{
   if(enabled){const policy=await activePolicy(c);if(!policy||policy.ApprovalReference!==reference||expiry.getTime()>new Date(policy.ExpiresAt).getTime())throw new ApiError(409,"Activate the exact approved matrix and use its reference and expiry.","AUTOMATION_POLICY_NOT_APPROVED");}
   const previous=(await c.query('SELECT * FROM dbo."AutomationControl" WHERE "Id"=1 FOR UPDATE')).rows[0];
   const hasTestScope=Object.hasOwn(previous??{},"TestExecution");
+  if(clearId!==undefined&&(!hasTestScope||previous.TestExecution?.grantId!==clearId.toLowerCase()))throw new ApiError(409,"Regression grant changed; no control modification made.","AUTOMATION_TEST_SCOPE_CONFLICT");
   if(testGrant){
+   if(previous.Mode!=="SHADOW"||previous.TestExecution!=null||["RoutingEnabled","InternalDispatchEnabled","ExternalDispatchEnabled","HybridDispatchEnabled","CompletionEnabled"].some(k=>previous[k]!==false))throw new ApiError(409,"Existing automation or test grant must be paused before a new regression grant.","AUTOMATION_TEST_SCOPE_CONFLICT");
    if(!hasTestScope)throw new ApiError(503,"Scoped regression migration required.","AUTOMATION_SCHEMA_NOT_READY");
    const actor=(await c.query('SELECT "Role","IsActive","Email" FROM dbo."Users" WHERE "Id"=$1 FOR SHARE',[req.user.id])).rows[0];
    const policy=await activePolicy(c);
    if(!actor?.IsActive||actor.Role!=="ADMIN"||String(actor.Email).toLowerCase()!=="admin.test@seefix.local"||!policy||policy.ApprovalReference!==testGrant.approvalReference||Date.parse(policy.ExpiresAt)<Date.parse(testGrant.expiresAt))throw new ApiError(409,"Exact reviewed regression-only matrix and local test Admin required.","AUTOMATION_POLICY_NOT_APPROVED");
    for(const id of [...testGrant.reportIds].sort())if(!isTestReport(await testReportIdentity(c,id)))throw new ApiError(409,"Only run-marked reports from dedicated regression accounts may be included.","AUTOMATION_TEST_SCOPE_INVALID");
-   testGrant={...testGrant,approvalId:String(policy.Id),approvedBy:req.user.id};
+   testGrant={...testGrant,grantId:testGrant.grantId??randomUUID(),approvalId:String(policy.Id),approvedBy:req.user.id};
   }
   const current=(await c.query(`UPDATE dbo."AutomationControl" SET "Mode"=$1,"InternalDispatchEnabled"=$2,"ExternalDispatchEnabled"=$6,"RoutingEnabled"=$7,"CompletionEnabled"=$8,"HybridDispatchEnabled"=$9,"ApprovalReference"=$3,
    "ApprovedBy"=$4,"ExpiresAt"=$5,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() ${hasTestScope?', "TestExecution"=$10::jsonb':''} WHERE "Id"=1 RETURNING *`,[mode,b.internalDispatchEnabled,reference,enabled?req.user.id:null,expiry,external,routing,completion,hybrid,...(hasTestScope?[testGrant?JSON.stringify(testGrant):null]:[])])).rows[0];

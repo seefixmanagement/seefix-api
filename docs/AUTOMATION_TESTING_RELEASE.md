@@ -172,3 +172,29 @@ Migration 14 adds ScopeVariants to capability policies, without seeding approval
 An Admin may explicitly authorize a short regression grant through PUT /api/automation/workflow/control using mode SHADOW, all global flags false, and testExecution: {confirmTestOnly:true,approvalReference,reportIds,paths,expiresAt}. The exact active matrix reference must begin REGRESSION TEST:, report IDs must be run-marked records owned by dedicated regression-*@seefix.local reporter accounts, and expiry is at most one hour. Only admin.test@seefix.local can authorize. Only selected routing, internal dispatch and completion tasks can execute; unlisted reports remain shadow. Internal dispatch requires test-only selected personnel and all normal readiness/qualification gates. External/hybrid dispatch is blocked in live scoped mode; procurement routing is blocked if any configured procurement email recipients exist. In-app notifications remain part of the test workflow. Actual external delivery is tested separately with disposable CI fixtures. Normal control updates without testExecution and policy changes clear the grant. A regression matrix cannot authorize global autonomous execution. No live approvals or test accounts are fabricated by migration.
 
 Ordinary live and report regression scripts refuse a stored test grant, even an expired one. Clear it using the ordinary SHADOW control update (no testExecution field) before using those commands. Readiness also reports the stored grant as not fully off.
+
+### Bounded live autonomous regression runner
+
+With reviewed regression-only matrix, dedicated run-marked existing reports, approved scopes and other genuine readiness facts already in place, run `npm.cmd run regression:autonomous -- --case-file C:\\private\\scoped-cases.json --approve-test-execution`. Set SEEFIX_REGRESSION_ADMIN_PASSWORD securely. Example manifest (replace identifiers and expectations with reviewed cases):
+
+```json
+{
+  "approvalReference": "REGRESSION TEST: fixture",
+  "paths": [
+    "ROUTING"
+  ],
+  "waitSeconds": 10,
+  "cases": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "reportNo": "RPT-2026-000001",
+      "expected": {
+        "route": "INTERNAL",
+        "workOrderStatus": "PENDING_ASSIGNMENT"
+      }
+    }
+  ]
+}
+```
+
+The runner verifies a clean SHADOW state and active matrix, snapshots expected transitions, installs a uniquely identified bounded grant, polls the real API and conditionally revokes only its own grant in finally. A preexisting grant is not overwritten. A state already true at baseline cannot be counted as a newly executed transition. Missing prerequisites fail; no simulated physical completion, fake detector PASS, staff qualification, readiness or procurement approvals are created. A process interruption can leave the grant until bounded expiry; clear only the identified grant or use the authorized emergency pause. Global switches remain off. External/hybrid dispatch remains covered by disposable CI, not live delivery.
