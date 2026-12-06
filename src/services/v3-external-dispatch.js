@@ -15,7 +15,7 @@ export async function dispatchExternal(c,{job,order,preview,actorId,control}){
   responsibleLeadContact:outcome.ResponsibleLeadContact??null,reason:"V3 automatic external assignment; approval "+control.ApprovalReference
  }});
  const delivery=(await c.query(`INSERT INTO dbo."V3ExternalDispatches" ("WorkOrderId","ProcurementOutcomeId","JobId","CoordinatorUserId","AssignedAt","DeliveryChannel")
- VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,[order.Id,outcome.Id,job.Id,operator.Id,assigned.AssignedAt,preview.deliveryChannel])).rows[0];
+ SELECT "Id",$2,$3,$4,"AssignedAt",$5 FROM dbo."WorkOrders" WHERE "Id"=$1 RETURNING *`,[order.Id,outcome.Id,job.Id,operator.Id,preview.deliveryChannel])).rows[0];
  await createNotification(c,{userId:operator.Id,type:"WORK_ORDER_ASSIGNED",title:"External work coordination required",
   message:assigned.WorkOrderNo+" is assigned to the approved external party. Record actual delivery and acknowledgment before starting work.",
   entityType:"WORK_ORDER",entityId:order.Id,payload:{status:"ASSIGNED",deliveryStatus:"PENDING_DELIVERY"},
