@@ -10,7 +10,7 @@ import {detectorSettings} from "../src/services/automation-image-authenticity.js
 
 const flags=["InternalDispatchEnabled","ExternalDispatchEnabled","HybridDispatchEnabled","RoutingEnabled","CompletionEnabled"];
 export function summarizeControl(control){
- if(!control||typeof control.Mode!=="string"||flags.some(f=>typeof control[f]!=="boolean"))throw Error("Automation control is missing or incompatible.");
+ if(!control||!["MANUAL","SHADOW","ASSISTED","AUTONOMOUS"].includes(control.Mode)||flags.some(f=>typeof control[f]!=="boolean"))throw Error("Automation control is missing or incompatible.");
  const enabledPaths=flags.filter(f=>control[f]);
  return {mode:control.Mode,enabledPaths,autonomousOff:control.Mode!=="AUTONOMOUS"&&enabledPaths.length===0};
 }

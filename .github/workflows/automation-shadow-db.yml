@@ -36,6 +36,7 @@ on:
       - 'src/services/automation-dispatch-*.js'
       - 'scripts/update-database.js'
       - 'scripts/rename-automation-schema.js'
+      - 'scripts/verify-release-readiness.js'
       - 'tests/automation-shadow/**'
       - '.github/workflows/automation-shadow-db.yml'
   pull_request:
@@ -74,6 +75,7 @@ on:
       - 'src/services/automation-dispatch-*.js'
       - 'scripts/update-database.js'
       - 'scripts/rename-automation-schema.js'
+      - 'scripts/verify-release-readiness.js'
       - 'tests/automation-shadow/**'
       - '.github/workflows/automation-shadow-db.yml'
 permissions:
