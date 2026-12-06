@@ -6,7 +6,7 @@ import { pageParams, pageResult } from "../utils/pagination.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
 import { agentClient, bestEffort } from "../agent-client.js";
 import { notifyRole } from "../services/notifications.js";
-import { ensureWorkOrderForOutcome } from "../services/work-order-service.js";
+import { createProcurementWorkOrderInTransaction } from "../services/work-order-service.js";
 import { claimUploads, lockUnusedUploads } from "../direct-uploads.js";
 import { documentUpload } from "../uploads.js";
 import { uploadBuffer, destroyAsset } from "../cloudinary.js";
@@ -549,9 +549,10 @@ router.post(
         );
       }
 
-      const outcome = await withTransaction(
+      const {outcome,workOrder} = await withTransaction(
         req.user.id,
         async (client) => {
+          await client.query("SELECT pg_advisory_xact_lock(83731006)");
           const handoffResult =
             await client.query(
               `SELECT
@@ -600,7 +601,8 @@ router.post(
               );
 
             if (existingOutcome.rows[0]) {
-              return existingOutcome.rows[0];
+              const outcome=existingOutcome.rows[0];
+              return {outcome,workOrder:await createProcurementWorkOrderInTransaction(client,outcome.Id,req.user.id)};
             }
 
             throw new ApiError(
@@ -636,6 +638,17 @@ router.post(
             );
           }
 
+          const leadId=req.body?.responsibleLeadUserId||null;
+          if(leadId){
+           const lead=(await client.query('SELECT "Id","IsActive","Role" FROM dbo."Users" WHERE "Id"=$1 FOR SHARE',[leadId])).rows[0];
+           if(!lead?.IsActive||!["WORKER","MAINTENANCE_STAFF","MAINTENANCE_SUPERVISOR","ADMIN"].includes(lead.Role))throw new ApiError(400,"Registered responsible lead is not eligible.","INVALID_RESPONSIBLE_LEAD");
+          }
+          if(req.body?.referenceDocumentId){
+           const doc=(await client.query('SELECT 1 FROM dbo."ProcurementDocuments" WHERE "Id"=$1 AND "ProcurementHandoffId"=$2',[req.body.referenceDocumentId,handoff.Id])).rows[0];
+           if(!doc)throw new ApiError(400,"Reference document must belong to this Procurement handoff.","INVALID_REFERENCE_DOCUMENT");
+          }
+          const start=req.body?.plannedStartAt,deadline=req.body?.plannedDeadlineAt,crew=req.body?.plannedCrewSize,duration=req.body?.agreedDurationDays;
+          if((start!=null&&!Number.isFinite(Date.parse(start)))||(deadline!=null&&!Number.isFinite(Date.parse(deadline)))||(start&&deadline&&Date.parse(deadline)<Date.parse(start))||(crew!=null&&(!Number.isInteger(crew)||crew<1))||(duration!=null&&(!Number.isFinite(duration)||duration<=0)))throw new ApiError(400,"Invalid Procurement schedule or crew size.","VALIDATION_ERROR");
           const inserted =
             await client.query(
               `INSERT INTO "dbo"."ProcurementOutcomes"
@@ -667,7 +680,7 @@ router.post(
                   handoff.ExternalSystemReference ||
                   null,
                 executionType,
-                req.body.assignedPartyName,
+                String(req.body.assignedPartyName).trim(),
                 req.body
                   ?.responsibleLeadUserId ||
                   null,
@@ -716,15 +729,11 @@ router.post(
             ],
           );
 
-          return inserted.rows[0];
+          const outcome=inserted.rows[0];
+          const workOrder=await createProcurementWorkOrderInTransaction(client,outcome.Id,req.user.id);
+          return {outcome,workOrder};
         },
       );
-
-      const workOrder =
-        await ensureWorkOrderForOutcome(
-          outcome.Id,
-          req.user.id,
-        );
 
       res.status(201).json({
         outcome,

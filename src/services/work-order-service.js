@@ -87,9 +87,9 @@ async function fallbackInternalPreview(maintenanceReviewId, q=query) {
 }
 
 async function fallbackProcurementPreview(
-  procurementOutcomeId,
+  procurementOutcomeId,q=query,
 ) {
-  const result = await query(
+  const result = await q(
     `SELECT
        po.*,
        ph."MaintenanceReviewId",
@@ -420,6 +420,11 @@ export async function ensureInternalWorkOrder(
   }
 
   return result;
+}
+
+export async function createProcurementWorkOrderInTransaction(client,outcomeId,actorId){
+ const preview=await fallbackProcurementPreview(outcomeId,client.query.bind(client));
+ return createWorkOrderFromPreview(preview,actorId,"deterministic_fallback",client);
 }
 
 export async function ensureWorkOrderForOutcome(

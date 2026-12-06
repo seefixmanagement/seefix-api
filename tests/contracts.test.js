@@ -133,6 +133,7 @@ test(
       procurement,
       /ProcurementOutcomes/,
     );
+    assert.match(procurement,/createProcurementWorkOrderInTransaction/);
 
     assert.equal(
       /bidder|vendor ranking|quotation comparison/i.test(
