@@ -26,12 +26,14 @@ try{
  const id=first.body.id;
  const repeated=await call("POST","/documents",doc);assert.equal(repeated.body.id,id);assert.equal(repeated.body.unchanged,true);
  assert.equal((await call("POST","/documents",{...doc,body:"different"})).status,409);
+ const hidden=(await query('SELECT dbo."V3PublicKnowledgeReferences"($1) AS refs',["fixturewater"])).rows[0].refs;assert.deepEqual(hidden,[]);
  const retrieved=await call("GET","/search?q=fixturewater");assert.equal(retrieved.body.advisoryOnly,true);assert.equal(retrieved.body.documents[0].id,id);assert.equal(retrieved.body.documents[0].sourceUrl,doc.sourceUrl);
  assert.equal((await call("GET","/search?q=fixturewater&limit=100")).status,400);
  assert.equal((await call("DELETE","/DOCUMENT/"+id)).status,200);
  assert.equal((await call("GET","/search?q=fixturewater")).body.documents.length,0);
  assert.equal((await call("POST","/documents",doc)).status,409);
  const seeded=await call("POST","/public-references",{confirmRights:true,confirmNoPersonalData:true});assert.equal(seeded.status,200,JSON.stringify(seeded.body));assert.equal(seeded.body.items.length,6);
+ const refs=(await query('SELECT dbo."V3PublicKnowledgeReferences"($1) AS refs',["equipment maintenance"])).rows[0].refs;assert.ok(refs.length>0&&refs.length<=3);assert.ok(refs.every(x=>x.advisory_only===true&&x.source_id&&x.url&&!x.excerpt));
  const seedReplay=await call("POST","/public-references",{confirmRights:true,confirmNoPersonalData:true});assert.ok(seedReplay.body.items.every(x=>x.unchanged));
  const state=await call("GET","/manage");assert.equal(state.status,200);assert.ok(state.body.candidates.length);
  const candidate=state.body.candidates[0];
@@ -41,6 +43,8 @@ try{
  const saved=await call("POST","/history",h);assert.equal(saved.status,201,JSON.stringify(saved.body));
  assert.equal((await call("POST","/history",h)).status,409);
  assert.equal((await call("GET","/search?q=fixturehistorical")).body.history[0].id,saved.body.id);
+ await query('UPDATE dbo."WorkOrders" SET "UpdatedAt"=clock_timestamp()+interval \'1 second\' WHERE "Id"=$1',[candidate.id]);
+ assert.equal((await call("GET","/search?q=fixturehistorical")).body.history.length,0);
  assert.equal((await call("DELETE","/HISTORY/"+saved.body.id)).status,200);
  assert.equal((await call("GET","/search?q=fixturehistorical")).body.history.length,0);
  const audit=await query('SELECT count(*)::int AS n FROM dbo."AuditLogs" WHERE "Action"=\'V3_HISTORICAL_KNOWLEDGE\'');
