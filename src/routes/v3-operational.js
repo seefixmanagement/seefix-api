@@ -76,9 +76,28 @@ router.delete("/workers/:id/leave/:leaveId",async(req,res,next)=>{try{
  const v=(await c.query(`UPDATE dbo."V3WorkerLeave" SET "RevokedAt"=COALESCE("RevokedAt",now()) WHERE "UserId"=$1 AND "Id"=$2 RETURNING *`,[id,leaveId])).rows[0];
  await audit(c,req.user.id,"V3_LEAVE_REVOKE","USER",id,old,v);return v;});res.json({leave:row});
 }catch(e){next(e);}});
+router.get("/work-orders/:id/readiness",async(req,res,next)=>{try{
+ const id=uuid(req.params.id);res.set("Cache-Control","no-store");
+ const r=await query(`SELECT w."Id",w."Status",w."RouteType",w."ExecutionType",w."UpdatedAt",w."PlannedStartAt",w."PlannedLaborHours",w."PlannedCrewSize",d."WorkOrderUpdatedAt"=w."UpdatedAt" AS "CurrentRevision",to_jsonb(d) AS readiness
+ FROM dbo."WorkOrders" w LEFT JOIN dbo."V3DispatchReadiness" d ON d."WorkOrderId"=w."Id" WHERE w."Id"=$1`,[id]);
+ if(!r.rows[0])throw new ApiError(404,"Work Order not found.","WORK_ORDER_NOT_FOUND");
+ res.json(r.rows[0]);
+}catch(e){next(e);}});
 router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
  const id=uuid(req.params.id),b=req.body??{},checks=["materialsReady","equipmentReady","accessReady","authorizationReady"].map(k=>bool(b[k]));
- const row=await withTransaction(req.user.id,async c=>{await c.query("SELECT pg_advisory_xact_lock(83731006)");await pending(c,id);
+ const row=await withTransaction(req.user.id,async c=>{await c.query("SELECT pg_advisory_xact_lock(83731006)");const w=await pending(c,id);
+ if(b.expectedUpdatedAt!==undefined && (typeof b.expectedUpdatedAt!=="string"||Date.parse(b.expectedUpdatedAt)!==new Date(w.UpdatedAt).getTime()))throw new ApiError(409,"Work Order changed. Refresh readiness before saving.","V3_STALE_WORK_ORDER");
+ if(b.plan!==undefined){
+  if(w.RouteType!=="INTERNAL"||w.ExecutionType!=="INTERNAL")fail("Procurement planning must be changed through its authorized outcome.");
+  if(typeof b.expectedUpdatedAt!=="string")fail("Expected work order revision required.");
+  const p=b.plan;
+  if(!p||typeof p!=="object")fail("Invalid plan.");
+  const start=date(p.plannedStartAt),hours=p.plannedLaborHours,crew=p.plannedCrewSize;
+  if(start<=new Date()||typeof hours!=="number"||!Number.isFinite(hours)||hours<=0||hours>24||!Number.isInteger(crew)||crew<1||crew>8)fail("Future start, labor hours (0–24) and crew size (1–8) required.");
+  if(w.Deadline&&start.getTime()+hours*3600000>new Date(w.Deadline).getTime())fail("Plan exceeds the existing work order deadline.");
+  const changed=(await c.query(`UPDATE dbo."WorkOrders" SET "PlannedStartAt"=$2,"PlannedLaborHours"=$3,"PlannedCrewSize"=$4,"UpdatedAt"=clock_timestamp() WHERE "Id"=$1 RETURNING *`,[id,start,hours,crew])).rows[0];
+  await audit(c,req.user.id,"V3_DISPATCH_PLAN","WORK_ORDER",id,{plannedStartAt:w.PlannedStartAt,plannedLaborHours:w.PlannedLaborHours,plannedCrewSize:w.PlannedCrewSize},{plannedStartAt:changed.PlannedStartAt,plannedLaborHours:changed.PlannedLaborHours,plannedCrewSize:changed.PlannedCrewSize});
+ }
  const old=(await c.query(`SELECT * FROM dbo."V3DispatchReadiness" WHERE "WorkOrderId"=$1`,[id])).rows[0];
  const v=(await c.query(`INSERT INTO dbo."V3DispatchReadiness" ("WorkOrderId","WorkOrderUpdatedAt","MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady","EvidenceReference","VerifiedBy","ExpiresAt")
  SELECT "Id","UpdatedAt",$2,$3,$4,$5,$6,$7,$8 FROM dbo."WorkOrders" WHERE "Id"=$1
