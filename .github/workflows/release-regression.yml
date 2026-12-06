@@ -1,0 +1,58 @@
+name: Cross-component release regression
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tests/release-agent-contract.mjs'
+      - '.github/workflows/release-regression.yml'
+      - 'src/agent-client.js'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rust-api-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: erwin-io/seefix-agents-rust
+          ref: f94b0e1528b6e6b5ca01f5af89248e26c5930746
+          path: .ci-rust
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.2'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: cargo build --locked --manifest-path .ci-rust/Cargo.toml
+      - run: node tests/release-agent-contract.mjs
+  client-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repository: seefixmanagement/seefix-web-admin
+            ref: 8d3576815fabeb2d719a0544b1989c0610b63e36
+          - repository: seefixmanagement/seefix-mobile-reporter
+            ref: 6bd44dd786ecc32ec0e42d35981ff262e29ba0c1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.2'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:ci
+      - run: npm run build
