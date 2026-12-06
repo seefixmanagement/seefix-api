@@ -75,4 +75,48 @@ $fn$;
 DROP TRIGGER IF EXISTS "TR_V3ReleaseWorkerReservations" ON dbo."WorkOrders";
 CREATE TRIGGER "TR_V3ReleaseWorkerReservations" AFTER UPDATE OF "Status" ON dbo."WorkOrders"
 FOR EACH ROW EXECUTE FUNCTION dbo."V3ReleaseWorkerReservations"();
+CREATE OR REPLACE VIEW dbo."V3WorkflowCandidates" AS
+WITH workforce AS (
+ SELECT md5(jsonb_build_array(
+   COALESCE((SELECT jsonb_agg(to_jsonb(q) ORDER BY q."UserId",q."SkillId") FROM dbo."V3WorkerQualifications" q),'[]'::jsonb),
+   COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a."Id") FROM dbo."V3WorkerAvailability" a),'[]'::jsonb),
+   COALESCE((SELECT jsonb_agg(jsonb_build_array(u."Id",u."Role",u."IsActive") ORDER BY u."Id") FROM dbo."Users" u WHERE u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR','ADMIN')),'[]'::jsonb),
+   COALESCE((SELECT jsonb_agg(jsonb_build_array(w."Id",w."Status",w."ResponsibleLeadUserId") ORDER BY w."Id") FROM dbo."WorkOrders" w WHERE w."Status" NOT IN ('COMPLETED','CANCELLED')),'[]'::jsonb),
+   COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p."WorkOrderId",p."UserId") FROM dbo."WorkOrderPeople" p JOIN dbo."WorkOrders" w ON w."Id"=p."WorkOrderId" WHERE w."Status" NOT IN ('COMPLETED','CANCELLED')),'[]'::jsonb)
+ )::text) AS revision
+), candidates AS (
+ SELECT 'ROUTING'::text AS task, r."Id" AS entity, r."ReportNo"::text AS reference, COALESCE(p."LivePriorityScore"::integer,0) AS priority,
+ jsonb_strip_nulls(jsonb_build_object(
+ 'assessmentComplete',true,'facilityIssue',r."ScopeDecision"='Facility Issue',
+ 'requestReady',EXISTS(SELECT 1 FROM dbo."MaintenanceRequests" m WHERE m."ReportId"=r."Id" AND m."Status"='DRAFT'),
+ 'safetyReviewRequired',CASE WHEN r."AiNeedsReview" OR r."AiRecommendedUrgency"='Critical' OR r."RiskImmediateDanger" OR r."RiskElectricalExposure" OR r."RiskFireOrSmokeIndicator" OR r."RiskStructuralInstabilityIndicator" OR r."RiskActiveFlooding" OR r."RiskBlockedAccessOrExit" THEN true ELSE NULL END,
+ 'observedCategory',r."AiCategory",'observedUrgency',r."AiRecommendedUrgency",'observedScope',r."ScopeDecision",'assessmentAttempt',r."AgentAttemptCount"
+ )) AS facts
+ FROM dbo."Reports" r LEFT JOIN dbo."v_ReportPriorityLive" p ON p."Id"=r."Id"
+ WHERE r."Status"='PENDING_REVIEW' AND r."AgentStatus"='COMPLETED'
+ UNION ALL
+ SELECT 'DISPATCH',w."Id",w."WorkOrderNo"::text,COALESCE(p."LivePriorityScore"::integer,0),
+ jsonb_strip_nulls(jsonb_build_object(
+ 'workOrderPending',true,'executionKind',CASE WHEN w."ExecutionType"='INTERNAL' THEN 'INTERNAL' WHEN w."ExecutionType" IN ('AGENCY','CONTRACTOR','INDIVIDUAL','GROUP') AND w."ProcurementOutcomeId" IS NOT NULL THEN 'EXTERNAL' ELSE NULL END,
+ 'observedRoute',w."RouteType",'observedExecutionType',w."ExecutionType",'hasOutcome',w."ProcurementOutcomeId" IS NOT NULL,
+ 'hasLead',w."ResponsibleLeadUserId" IS NOT NULL OR NULLIF(btrim(w."ResponsibleLeadName"),'') IS NOT NULL,
+ 'orderRevision',w."UpdatedAt",'workforceRevision',f.revision,
+ 'readinessRevision',(SELECT md5(to_jsonb(d)::text) FROM dbo."V3DispatchReadiness" d WHERE d."WorkOrderId"=w."Id"),
+ 'coordinationRevision',(SELECT md5(to_jsonb(e)::text) FROM dbo."V3ExternalCoordination" e WHERE e."WorkOrderId"=w."Id"),
+ 'outcomeRevision',(SELECT md5(to_jsonb(o)::text) FROM dbo."ProcurementOutcomes" o WHERE o."Id"=w."ProcurementOutcomeId"),
+ 'skillsRevision',(SELECT md5(COALESCE(jsonb_agg(to_jsonb(s) ORDER BY to_jsonb(s)::text),'[]'::jsonb)::text) FROM dbo."MaintenanceRequestSkills" s WHERE s."MaintenanceRequestId"=w."MaintenanceRequestId")
+ ))
+ FROM dbo."WorkOrders" w LEFT JOIN dbo."v_ReportPriorityLive" p ON p."Id"=w."ReportId" CROSS JOIN workforce f
+ WHERE w."Status"='PENDING_ASSIGNMENT'
+ UNION ALL
+ SELECT 'COMPLETION',w."Id",w."WorkOrderNo"::text,COALESCE(p."LivePriorityScore"::integer,0),
+ jsonb_strip_nulls(jsonb_build_object('completionSubmitted',true,'assessmentComplete',true,'observedVisualResult',w."CompletionVisualResult",'assessmentAttempt',w."CompletionAgentAttemptCount",'orderRevision',w."UpdatedAt"))
+ FROM dbo."WorkOrders" w LEFT JOIN dbo."v_ReportPriorityLive" p ON p."Id"=w."ReportId"
+ WHERE w."Status"='COMPLETION_SUBMITTED' AND w."CompletionAgentStatus"='COMPLETED'
+)
+SELECT task,entity,reference,priority,
+ facts||jsonb_build_object('automationRevision',control."Revision") AS facts,
+ md5((facts||jsonb_build_object('automationRevision',control."Revision"))::text) AS revision
+ FROM candidates CROSS JOIN dbo."V3AutomationControl" control WHERE control."Id"=1;
+
 COMMIT;
