@@ -1,3 +1,5 @@
+import { screenUploads, bindImageChecks } from "../services/v3-image-authenticity.js";
+import { createHash } from "node:crypto";
 import { Router } from "express";
 import { dispatchPreview } from "../services/v3-dispatch-preview.js";
 import { assignWorkOrder } from "../services/work-order-assignment.js";
@@ -374,8 +376,10 @@ router.post(
             resourceType: "image",
           }),
         );
+      const screening=await screenUploads(req.user,"completion-image",images,{declaredDigests:imagePublicIds==null?files.map(f=>createHash("sha256").update(f.buffer).digest("hex")):null});
       const row = await withTransaction(req.user.id, async (c) => {
         if (imagePublicIds != null) await lockUnusedUploads(c, images.map((i) => i.public_id));
+        await bindImageChecks(c,req.user,"completion-image",wo.Id,images,screening);
         for (const result of images) {
           const img = reportImageRecord(result, false);
           await c.query(
