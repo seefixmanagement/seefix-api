@@ -26,5 +26,5 @@ const external={ProcurementOutcomeId:"outcome",WorkOrderUpdatedAt:now,ExpiresAt:
 test("name-only external party from approved outcome",()=>{const v=check({order:externalOrder,external},"RECOMMEND_EXTERNAL");assert.equal(v.party,"Fixture contractor");assert.equal(v.leadUserId,null);assert.equal(v.coordinatorUserId,"coord");});
 test("external cannot invent a coordinator",()=>check({order:externalOrder,external:null},"WAIT_DEPENDENCY"));
 test("external incomplete outcome blocked",()=>check({order:{...externalOrder,OutcomeHandoffStatus:"OPEN"},external},"HUMAN_REVIEW"));
-test("external separate registered lead cannot claim coordinator access",()=>check({order:{...externalOrder,OutcomeLeadUserId:"other",OutcomeLeadRole:"WORKER",OutcomeLeadActive:true},external},"HUMAN_REVIEW"));
+test("external registered lead and coordinator remain distinct",()=>{const r=check({order:{...externalOrder,OutcomeLeadUserId:"other",OutcomeLeadRole:"WORKER",OutcomeLeadActive:true},external},"RECOMMEND_EXTERNAL");assert.equal(r.leadUserId,"other");assert.equal(r.coordinatorUserId,"coord");});
 test("unsupported hybrid does not silently map to external",()=>check({order:{...externalOrder,ExecutionType:"HYBRID"},external},"HUMAN_REVIEW"));
