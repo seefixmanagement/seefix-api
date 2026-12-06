@@ -7,6 +7,10 @@ on:
       - 'db/migrations/2026-12-06-v3-operational-facts.sql'
       - 'db/migrations/2026-12-06-v3-workflow-queue.sql'
       - 'db/migrations/2026-12-06-v3-workflow-discovery.sql'
+      - 'db/migrations/2026-12-06-v3-internal-dispatch.sql'
+      - 'src/services/v3-workflow-execution.js'
+      - 'src/services/work-order-assignment.js'
+      - 'src/routes/v3-workflow.js'
       - 'src/services/v3-dispatch-*.js'
       - 'scripts/update-v3-database.js'
       - 'tests/v3-shadow/**'
@@ -18,6 +22,10 @@ on:
       - 'db/migrations/2026-12-06-v3-operational-facts.sql'
       - 'db/migrations/2026-12-06-v3-workflow-queue.sql'
       - 'db/migrations/2026-12-06-v3-workflow-discovery.sql'
+      - 'db/migrations/2026-12-06-v3-internal-dispatch.sql'
+      - 'src/services/v3-workflow-execution.js'
+      - 'src/services/work-order-assignment.js'
+      - 'src/routes/v3-workflow.js'
       - 'src/services/v3-dispatch-*.js'
       - 'scripts/update-v3-database.js'
       - 'tests/v3-shadow/**'
@@ -60,6 +68,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/operational-fixture.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/operational-auth-fixture.sql
       - name: Apply all V3 migrations atomically and verify replay
         run: |
           printf 'DATABASE_URL=postgresql://test:fixture-only@localhost:5432/seefix_shadow_test\n' > "$RUNNER_TEMP/v3-fixture.env"
@@ -68,6 +77,5 @@ jobs:
       - run: node tests/v3-shadow/operational-preview.mjs
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/workflow-queue.sql
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/workflow-discovery.sql
-      - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/operational-auth-fixture.sql
       - run: node tests/v3-shadow/operational-api.mjs
       - run: node tests/v3-shadow/workflow-concurrency.mjs
