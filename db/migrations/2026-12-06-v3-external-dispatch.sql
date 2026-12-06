@@ -23,8 +23,8 @@ CREATE TABLE IF NOT EXISTS dbo."V3ExternalDispatches" (
  "AcknowledgedBy" uuid REFERENCES dbo."Users"("Id"),
  "AcknowledgedAt" timestamptz,
  UNIQUE("WorkOrderId","AssignedAt"),
- CHECK("Status"='PENDING_DELIVERY' OR ("DeliveredAt" IS NOT NULL AND "DeliveredBy" IS NOT NULL AND length(btrim("DeliveryReference")) BETWEEN 1 AND 500)),
- CHECK("Status"<>'ACKNOWLEDGED' OR ("AcknowledgedAt" IS NOT NULL AND "AcknowledgedBy" IS NOT NULL AND length(btrim("AcknowledgmentReference")) BETWEEN 1 AND 500))
+ CHECK("Status"='PENDING_DELIVERY' OR ("DeliveredAt" IS NOT NULL AND "DeliveredBy" IS NOT NULL AND "DeliveryReference" IS NOT NULL AND length(btrim("DeliveryReference")) BETWEEN 1 AND 500)),
+ CHECK("Status"<>'ACKNOWLEDGED' OR ("AcknowledgedAt" IS NOT NULL AND "AcknowledgedBy" IS NOT NULL AND "AcknowledgmentReference" IS NOT NULL AND length(btrim("AcknowledgmentReference")) BETWEEN 1 AND 500))
 );
 CREATE INDEX IF NOT EXISTS "IX_V3ExternalDispatchCoordinator" ON dbo."V3ExternalDispatches"("CoordinatorUserId","WorkOrderId");
 -- Even administrators cannot start an automatically assigned external job
