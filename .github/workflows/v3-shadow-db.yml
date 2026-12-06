@@ -6,6 +6,7 @@ on:
       - 'db/migrations/2026-12-06-v3-shadow-policy.sql'
       - 'db/migrations/2026-12-06-v3-operational-facts.sql'
       - 'db/migrations/2026-12-06-v3-workflow-queue.sql'
+      - 'db/migrations/2026-12-06-v3-workflow-discovery.sql'
       - 'src/services/v3-dispatch-*.js'
       - 'scripts/update-v3-database.js'
       - 'tests/v3-shadow/**'
@@ -16,6 +17,7 @@ on:
       - 'db/migrations/2026-12-06-v3-shadow-policy.sql'
       - 'db/migrations/2026-12-06-v3-operational-facts.sql'
       - 'db/migrations/2026-12-06-v3-workflow-queue.sql'
+      - 'db/migrations/2026-12-06-v3-workflow-discovery.sql'
       - 'src/services/v3-dispatch-*.js'
       - 'scripts/update-v3-database.js'
       - 'tests/v3-shadow/**'
@@ -65,3 +67,4 @@ jobs:
           node scripts/update-v3-database.js --env-file "$RUNNER_TEMP/v3-fixture.env" --confirm-target localhost:5432/seefix_shadow_test
       - run: node tests/v3-shadow/operational-preview.mjs
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/workflow-queue.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/v3-shadow/workflow-discovery.sql
