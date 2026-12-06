@@ -123,5 +123,18 @@ try{
  await query('UPDATE dbo."Users" SET "Email"=$2,"Role"=$3 WHERE "Id"=$1',[reporter,previousReporter.Email,previousReporter.Role]);
  await query('UPDATE dbo."Users" SET "Email"=$2,"Role"=$3 WHERE "Id"=$1',[sup,previousSup.Email,previousSup.Role]);
  console.log("Scoped regression routing executed only for marked fixture report; global control stayed SHADOW.");
+ const {prepareDemo}=await import("../../scripts/bootstrap-demo.js");
+ const bc=await pool.connect();
+ try{
+  await bc.query("BEGIN");
+  await bc.query('UPDATE dbo."PolicyApprovals" SET "Active"=false WHERE "Active"');
+  await bc.query('UPDATE dbo."Users" SET "Email"=$2,"Role"=$3 WHERE "Id"=$1',[sup,"admin.test@seefix.local","ADMIN"]);
+  const result=await prepareDemo(bc,{"runId":"demo-routine-01","confirmDemoOnly":true,"confirmReviewedScopes":true,"capabilities":[{"category":"Fixture Category","defectCode":"fixture_routine","requiredService":"Fixture INTERNAL","requiredCapability":"Fixture maintenance","exactScopeOfWork":"Fixture exact scope","scopeConditions":"Disposable demonstration only","route":"INTERNAL","verificationMode":"VISUAL_ROUTINE","minimumImages":1,"allowRoutineRework":true}]},"$2b$fixture-only");
+  assert.equal(result.accounts.length,2);assert.equal(result.capabilities.length,1);
+  assert.equal(result.simulatedQualifications,1);assert.equal(result.grantInstalled,false);assert.equal(result.detectorVerdictsCreated,false);
+  assert.equal((await bc.query('SELECT "Mode" FROM dbo."AutomationControl" WHERE "Id"=1')).rows[0].Mode,"SHADOW");
+  await assert.rejects(prepareDemo(bc,{"runId":"demo-routine-01","confirmDemoOnly":true,"confirmReviewedScopes":true,"capabilities":[{"category":"Fixture Category","defectCode":"fixture_routine","requiredService":"Fixture INTERNAL","requiredCapability":"Fixture maintenance","exactScopeOfWork":"Fixture exact scope","scopeConditions":"Disposable demonstration only","route":"INTERNAL","verificationMode":"VISUAL_ROUTINE","minimumImages":1,"allowRoutineRework":true}]},"$2b$fixture-only"),/Existing active policy/);
+  console.log("Demo bootstrap transaction creates only marked accounts and scoped matrix, with no grant or screening override.");
+ }finally{await bc.query("ROLLBACK");bc.release();}
 
 }finally{await pool.end();}

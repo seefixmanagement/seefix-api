@@ -1,6 +1,7 @@
 import { getHybridPlan } from "./automation-hybrid-dispatch.js";
 import { recommendDispatch } from "./automation-dispatch-matcher.js";
 import { ApiError } from "../errors.js";
+import {isTestReport,testReportIdentity,isTestAccount} from "./automation-test-scope.js";
 
 // Read current database evidence, not caller/LLM assertions. All callers use a
 // transaction; this is advisory and does not reserve capacity.
@@ -35,7 +36,8 @@ export async function dispatchPreview(client,id) {
   // Exclude workers on ANY unfinished assignment, even where its schedule is missing.
   const leaveReady=(await client.query(`SELECT to_regclass('dbo."WorkerLeave"') IS NOT NULL AS ready`)).rows[0]?.ready;
   if(!leaveReady)return {action:"HUMAN_REVIEW",reason:"Final Automation leave/shift schema not installed; dispatch eligibility is not fully verified.",executionAllowed:false};
-  const workers=(await client.query(`SELECT u."Id",u."Role",u."IsActive",u."DepartmentOrTrade",
+  const demoOrder=isTestReport(await testReportIdentity(client,order.ReportId));
+  const workers=(await client.query(`SELECT u."Id",u."Role",u."IsActive",u."DepartmentOrTrade",u."Email",
     EXISTS (SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"<>$1 AND w."Status" NOT IN ('COMPLETED','CANCELLED')
       AND (w."ResponsibleLeadUserId"=u."Id" OR EXISTS (SELECT 1 FROM dbo."WorkOrderPeople" p WHERE p."WorkOrderId"=w."Id" AND p."UserId"=u."Id"))) AS "Busy",
     (SELECT count(*)::int FROM dbo."WorkOrders" w WHERE w."ResponsibleLeadUserId"=u."Id" AND w."Status" NOT IN ('COMPLETED','CANCELLED')) AS "ActiveCount",
@@ -47,7 +49,7 @@ export async function dispatchPreview(client,id) {
       FROM dbo."WorkerAvailability" a WHERE a."UserId"=u."Id" AND a."RevokedAt" IS NULL AND a."AvailableUntil">now()),'[]'::jsonb) AS availability
     ,COALESCE((SELECT jsonb_agg(jsonb_build_object('LeaveFrom',l."LeaveFrom",'LeaveUntil',l."LeaveUntil",'RevokedAt',l."RevokedAt"))
       FROM dbo."WorkerLeave" l WHERE l."UserId"=u."Id" AND l."RevokedAt" IS NULL AND l."LeaveUntil">now()),'[]'::jsonb) AS leave
-    FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')`,[id])).rows;
+    FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')`,[id])).rows.filter(u=>isTestAccount(u.Email)===demoOrder);
   const hybrid=await getHybridPlan(client,id);
   return recommendDispatch({order,requirements,workers,readiness:ready,external,hybrid});
 }

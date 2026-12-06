@@ -1,6 +1,7 @@
 import { ApiError } from "../errors.js";
 import { buildRoutingPlan,planningReason } from "./automation-routing-planning.js";
 import {scopeApproved} from "./automation-reusable-scope.js";
+import {isTestApproval,isTestReport,testReportIdentity} from "./automation-test-scope.js";
 import {config} from "../config.js";
 import { evaluatePolicy,POLICY } from "./automation-policy.js";
 import { activePolicy,retrieveCapability } from "./automation-policy-governance.js";
@@ -72,6 +73,7 @@ export async function routingDecision(c,id,{lock=false,detectorVersion=process.e
  if(!r||r.Status!=="PENDING_REVIEW"||r.AgentStatus!=="COMPLETED")return review("Report is no longer awaiting assessed routing.");
  const e=await currentRoutingEvidence(c,r),m=await draftFor(c,id,lock);
  const matrix=await activePolicy(c);
+ if(isTestApproval(matrix?.ApprovalReference)&&!isTestReport(await testReportIdentity(c,id)))return {...review("Regression-only matrix does not apply to ordinary reports."),sourceRevision:r.SourceRevision};
  const authentic=allPassed(await evidenceCount(c,"report-image",id,detectorVersion));
  const safe=lowRisk(r);
  const facts={assessmentComplete:true,safetyReviewRequired:!safe,authenticityPassed:authentic,facilityIssue:r.ScopeDecision==="Facility Issue",requestReady:m?.Status==="DRAFT"};
@@ -127,6 +129,8 @@ export async function revokeCompletionPolicy(c,actor,id){
  await audit(c,actor,"AUTOMATION_COMPLETION_POLICY_REVOKED","AUTOMATION",null,row);await bump(c);return row;
 }
 async function completionPolicy(c,w){
+ const matrix=await activePolicy(c);
+ if(isTestApproval(matrix?.ApprovalReference)&&!isTestReport(await testReportIdentity(c,w.ReportId)))return null;
  const m=(await c.query('SELECT * FROM dbo."MaintenanceRequests" WHERE "Id"=$1',[w.MaintenanceRequestId])).rows[0];
  if(!m)return null;
  const cap=await retrieveCapability(c,{category:m.EffectiveCategory,requiredService:m.RequiredService,requiredCapability:m.RequiredCapability,scopeOfWork:m.ScopeOfWork});
