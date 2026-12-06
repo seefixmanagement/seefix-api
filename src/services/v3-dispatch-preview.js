@@ -5,10 +5,10 @@ import { ApiError } from "../errors.js";
 // transaction; this is advisory and does not reserve capacity.
 export async function dispatchPreview(client,id) {
   const order = (await client.query(`SELECT w.*, rv."Status" AS "ReviewStatus",rv."Decision" AS "ReviewDecision",
-    CASE WHEN rv."FinalUrgency" IN ('Low','Medium') AND r."AiNeedsReview" IS FALSE
+    CASE WHEN rv."FinalUrgency" IN ('Low','Medium') AND r."AiRecommendedUrgency" IN ('Low','Medium') AND r."AiNeedsReview" IS FALSE
       AND r."RiskImmediateDanger" IS FALSE AND r."RiskElectricalExposure" IS FALSE
       AND r."RiskFireOrSmokeIndicator" IS FALSE AND r."RiskStructuralInstabilityIndicator" IS FALSE
-      AND r."RiskActiveFlooding" IS FALSE AND r."RiskBlockedAccessOrExit" IS FALSE
+      AND r."RiskActiveFlooding" IS FALSE AND r."RiskBlockedAccessOrExit" IS FALSE AND r."RiskPublicAccessExposure" IS FALSE
       THEN false ELSE true END AS "SafetyReviewRequired",
     po."ExecutionType" AS "OutcomeExecutionType",po."AssignedPartyName" AS "OutcomeParty",
     po."ResponsibleLeadUserId" AS "OutcomeLeadUserId",po."ResponsibleLeadName" AS "OutcomeLeadName",
@@ -33,7 +33,7 @@ export async function dispatchPreview(client,id) {
     WHERE m."MaintenanceRequestId"=$1`,[order.MaintenanceRequestId])).rows;
   // Exclude workers on ANY unfinished assignment, even where its schedule is missing.
   const workers=(await client.query(`SELECT u."Id",u."Role",u."IsActive",
-    EXISTS (SELECT 1 FROM dbo."WorkOrders" w WHERE w."Status" NOT IN ('COMPLETED','CANCELLED')
+    EXISTS (SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"<>$1 AND w."Status" NOT IN ('COMPLETED','CANCELLED')
       AND (w."ResponsibleLeadUserId"=u."Id" OR EXISTS (SELECT 1 FROM dbo."WorkOrderPeople" p WHERE p."WorkOrderId"=w."Id" AND p."UserId"=u."Id"))) AS "Busy",
     (SELECT count(*)::int FROM dbo."WorkOrders" w WHERE w."ResponsibleLeadUserId"=u."Id" AND w."Status" NOT IN ('COMPLETED','CANCELLED')) AS "ActiveCount",
     COALESCE((SELECT jsonb_agg(jsonb_build_object('SkillId',q."SkillId",'Proficiency',q."Proficiency",'ExpiresAt',q."ExpiresAt",'RevokedAt',q."RevokedAt"))
@@ -42,6 +42,6 @@ export async function dispatchPreview(client,id) {
       WHERE q."UserId"=u."Id" AND q."RevokedAt" IS NULL AND q."ExpiresAt">now()),'[]'::jsonb) AS skills,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('AvailableFrom',a."AvailableFrom",'AvailableUntil',a."AvailableUntil",'RevokedAt',a."RevokedAt"))
       FROM dbo."V3WorkerAvailability" a WHERE a."UserId"=u."Id" AND a."RevokedAt" IS NULL AND a."AvailableUntil">now()),'[]'::jsonb) AS availability
-    FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')`)).rows;
+    FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')`,[id])).rows;
   return recommendDispatch({order,requirements,workers,readiness:ready,external});
 }
