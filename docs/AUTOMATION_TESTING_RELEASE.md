@@ -44,3 +44,12 @@ cargo run --release --example assessment_benchmark -- .\benchmark-cases.json .\b
 The command uses the same image preparation, contact sheet, compact visual assessment and hard safety floors, with a 75-second inference deadline. It does not read/write Neon, test detector accuracy or measure service queue latency. Run in a controlled test session so it does not compete with campus jobs. It records actual per-case output, minimum urgency agreement, latency percentiles and failures. A minimum-urgency pass is not a complete accuracy assessment.
 
 The completion worker now sends all 1–5 original images and 1–5 completion images in separate before/after groups. The API recognizes the new maintenance-visual-evidence-2 contract and checks submitted/distinct counts against current authenticated evidence; legacy v1 only covers single-before cases. Incomplete coverage or duplicate bytes cannot authorize automatic closure. Qualified sign-off remains mandatory where required. Real multi-view model accuracy still needs acceptance.
+
+## Offline historical agreement (read-only)
+Use an independently reviewed, de-identified JSON array of `{name, phase, facts, expectedAction}` cases. Do not infer the expected action from the evaluator. Keep the case file local; never commit private campus records. Run:
+
+```powershell
+node scripts/automation-policy-replay.js .\\reviewed-cases.json --require-agreement
+```
+
+The report separates labeled from unlabeled cases, agreement/disagreement by phase, and every non-executable decision. Strict mode returns nonzero for empty, unlabeled or disagreeing cases. This measures agreement with supplied labels, not safety certification or institutional approval; a reviewer must inspect disagreements and label provenance before release.
