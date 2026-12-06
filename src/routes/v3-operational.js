@@ -13,6 +13,7 @@ const bool=(v)=>{if(typeof v!=="boolean")fail("Explicit boolean required.");retu
 const expires=(v)=>{const d=date(v);if(d<=new Date())fail("Expiry must be in the future.");return d;};
 async function worker(c,id){const u=(await c.query(`SELECT "Id" FROM dbo."Users" WHERE "Id"=$1 AND "IsActive" AND "Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR') FOR UPDATE`,[id])).rows[0];if(!u)fail("Active maintenance user required.");}
 async function audit(c,actor,action,type,id,oldData,newData){await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","OldData","NewData") VALUES ($1,'USER',$2,$3,$4,$5::jsonb,$6::jsonb)`,[actor,action,type,id,JSON.stringify(oldData??null),JSON.stringify(newData??null)]);}
+async function departmentReady(c){return (await c.query(`SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='dbo' AND table_name='V3DispatchReadiness' AND column_name='RequiredDepartment') AS ready`)).rows[0]?.ready===true;}
 async function pending(c,id){const w=(await c.query(`SELECT * FROM dbo."WorkOrders" WHERE "Id"=$1 FOR UPDATE`,[id])).rows[0];if(!w||w.Status!=="PENDING_ASSIGNMENT")throw new ApiError(409,"Pending assignment Work Order required.","INVALID_WORK_ORDER_STATE");return w;}
 router.get("/workers/:id",async(req,res,next)=>{try{
   const id=uuid(req.params.id);res.set("Cache-Control","no-store");
@@ -81,7 +82,8 @@ router.get("/work-orders/:id/readiness",async(req,res,next)=>{try{
  const r=await query(`SELECT w."Id",w."Status",w."RouteType",w."ExecutionType",w."UpdatedAt",w."PlannedStartAt",w."PlannedLaborHours",w."PlannedCrewSize",d."WorkOrderUpdatedAt"=w."UpdatedAt" AS "CurrentRevision",to_jsonb(d) AS readiness
  FROM dbo."WorkOrders" w LEFT JOIN dbo."V3DispatchReadiness" d ON d."WorkOrderId"=w."Id" WHERE w."Id"=$1`,[id]);
  if(!r.rows[0])throw new ApiError(404,"Work Order not found.","WORK_ORDER_NOT_FOUND");
- res.json(r.rows[0]);
+ const departments=(await query(`SELECT DISTINCT "DepartmentOrTrade" AS name FROM dbo."Users" WHERE "IsActive" AND "Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR') AND NULLIF(btrim("DepartmentOrTrade"),'') IS NOT NULL ORDER BY name`)).rows.map(x=>x.name);
+ res.json({...r.rows[0],departments,departmentSchemaReady:await departmentReady({query})});
 }catch(e){next(e);}});
 router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
  const id=uuid(req.params.id),b=req.body??{},checks=["materialsReady","equipmentReady","accessReady","authorizationReady"].map(k=>bool(b[k]));
@@ -99,9 +101,20 @@ router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
   await audit(c,req.user.id,"V3_DISPATCH_PLAN","WORK_ORDER",id,{plannedStartAt:w.PlannedStartAt,plannedLaborHours:w.PlannedLaborHours,plannedCrewSize:w.PlannedCrewSize},{plannedStartAt:changed.PlannedStartAt,plannedLaborHours:changed.PlannedLaborHours,plannedCrewSize:changed.PlannedCrewSize});
  }
  const old=(await c.query(`SELECT * FROM dbo."V3DispatchReadiness" WHERE "WorkOrderId"=$1`,[id])).rows[0];
- const v=(await c.query(`INSERT INTO dbo."V3DispatchReadiness" ("WorkOrderId","WorkOrderUpdatedAt","MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady","EvidenceReference","VerifiedBy","ExpiresAt")
+ let department=null;
+ const hasDepartment=Object.hasOwn(b,"requiredDepartment");
+ if(hasDepartment){
+  if(b.requiredDepartment!==null && (typeof b.requiredDepartment!=="string"||!b.requiredDepartment.trim()||b.requiredDepartment.length>180))fail("Invalid department.");
+  department=b.requiredDepartment;
+  if(department!==null&&(w.RouteType!=="INTERNAL"||w.ExecutionType!=="INTERNAL"))fail("Department scope only applies to internal work.");
+  if(department!==null&&!(await c.query(`SELECT 1 FROM dbo."Users" WHERE "IsActive" AND "Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR') AND "DepartmentOrTrade"=$1 LIMIT 1`,[department])).rowCount)fail("Department must match an active maintenance personnel record.");
+  if(department!==null&&!(await departmentReady(c)))throw new ApiError(503,"Final V3 migration required for department scope.","V3_SCHEMA_NOT_READY");
+ }
+ let v=(await c.query(`INSERT INTO dbo."V3DispatchReadiness" ("WorkOrderId","WorkOrderUpdatedAt","MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady","EvidenceReference","VerifiedBy","ExpiresAt")
  SELECT "Id","UpdatedAt",$2,$3,$4,$5,$6,$7,$8 FROM dbo."WorkOrders" WHERE "Id"=$1
- ON CONFLICT ("WorkOrderId") DO UPDATE SET "WorkOrderUpdatedAt"=EXCLUDED."WorkOrderUpdatedAt","MaterialsReady"=EXCLUDED."MaterialsReady","EquipmentReady"=EXCLUDED."EquipmentReady","AccessReady"=EXCLUDED."AccessReady","AuthorizationReady"=EXCLUDED."AuthorizationReady","EvidenceReference"=EXCLUDED."EvidenceReference","VerifiedBy"=EXCLUDED."VerifiedBy","VerifiedAt"=now(),"ExpiresAt"=EXCLUDED."ExpiresAt" RETURNING *`,[id,...checks,evidence(b.evidenceReference),req.user.id,expires(b.expiresAt)])).rows[0];await audit(c,req.user.id,"V3_DISPATCH_READINESS","WORK_ORDER",id,old,v);return v;});res.json({readiness:row});
+ ON CONFLICT ("WorkOrderId") DO UPDATE SET "WorkOrderUpdatedAt"=EXCLUDED."WorkOrderUpdatedAt","MaterialsReady"=EXCLUDED."MaterialsReady","EquipmentReady"=EXCLUDED."EquipmentReady","AccessReady"=EXCLUDED."AccessReady","AuthorizationReady"=EXCLUDED."AuthorizationReady","EvidenceReference"=EXCLUDED."EvidenceReference","VerifiedBy"=EXCLUDED."VerifiedBy","VerifiedAt"=now(),"ExpiresAt"=EXCLUDED."ExpiresAt" RETURNING *`,[id,...checks,evidence(b.evidenceReference),req.user.id,expires(b.expiresAt)])).rows[0];
+ if(hasDepartment&&await departmentReady(c))v=(await c.query(`UPDATE dbo."V3DispatchReadiness" SET "RequiredDepartment"=$2 WHERE "WorkOrderId"=$1 RETURNING *`,[id,department])).rows[0];
+ await audit(c,req.user.id,"V3_DISPATCH_READINESS","WORK_ORDER",id,old,v);return v;});res.json({readiness:row});
 }catch(e){next(e);}});
 router.put("/work-orders/:id/external-coordination",async(req,res,next)=>{try{
  const id=uuid(req.params.id),b=req.body??{},coordinator=uuid(b.coordinatorUserId);
