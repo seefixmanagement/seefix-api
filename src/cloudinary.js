@@ -16,7 +16,7 @@ export function uploadBuffer(buffer, { folder, resourceType = "image", publicId 
   ensureCloudinary();
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
-      { folder, resource_type: resourceType, ...(publicId ? { public_id: publicId } : {}) },
+      { folder, resource_type: resourceType, ...(resourceType==="image"?{overwrite:false}:{}), ...(publicId ? { public_id: publicId } : {}) },
       (error, result) => error ? reject(error) : resolve(result),
     );
     stream.end(buffer);
