@@ -7,7 +7,7 @@ CREATE TABLE dbo."MaintenanceRequestSkills" ("MaintenanceRequestId" uuid,"SkillI
 CREATE TABLE dbo."ProcurementHandoffs" ("Id" uuid PRIMARY KEY,"MaintenanceReviewId" uuid,"Status" text);
 CREATE TABLE dbo."ProcurementOutcomes" ("Id" uuid PRIMARY KEY,"MaintenanceRequestId" uuid,"ProcurementHandoffId" uuid,"ExecutionType" text,"AssignedPartyName" text,"ResponsibleLeadUserId" uuid,"ResponsibleLeadName" text,"ResponsibleLeadEmail" text);
 CREATE TABLE dbo."WorkOrderPeople" ("WorkOrderId" uuid,"UserId" uuid);
-ALTER TABLE dbo."WorkOrders" ADD COLUMN "MaintenanceReviewId" uuid,ADD COLUMN "MaintenanceRequestId" uuid,ADD COLUMN "UpdatedAt" timestamptz DEFAULT now(),ADD COLUMN "PlannedStartAt" timestamptz,ADD COLUMN "PlannedLaborHours" numeric,ADD COLUMN "PlannedCrewSize" integer;
+ALTER TABLE dbo."WorkOrders" ADD COLUMN "AssignedAt" timestamptz,ADD COLUMN "MaintenanceReviewId" uuid,ADD COLUMN "MaintenanceRequestId" uuid,ADD COLUMN "UpdatedAt" timestamptz DEFAULT now(),ADD COLUMN "PlannedStartAt" timestamptz,ADD COLUMN "PlannedLaborHours" numeric,ADD COLUMN "PlannedCrewSize" integer;
 INSERT INTO dbo."Users" ("Id","Role","IsActive") VALUES ('10000000-0000-0000-0000-000000000001','WORKER',true),('10000000-0000-0000-0000-000000000002','MAINTENANCE_SUPERVISOR',true),('10000000-0000-0000-0000-000000000003','WORKER',true);
 INSERT INTO dbo."Skills" VALUES ('20000000-0000-0000-0000-000000000001',true);
 INSERT INTO dbo."MaintenanceReviews" VALUES ('30000000-0000-0000-0000-000000000001','COMPLETED','INTERNAL','Low'),('30000000-0000-0000-0000-000000000002','COMPLETED','PROCUREMENT','Low');
