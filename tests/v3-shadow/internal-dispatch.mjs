@@ -11,7 +11,8 @@ process.env.V3_EXECUTION_KEY="fixture-only-execution-secret-not-production-12345
 const {default:router}=await import("../../src/routes/v3-workflow.js");
 const {signAccessToken}=await import("../../src/middleware/auth.js");
 const {errorHandler}=await import("../../src/middleware/errors.js");
-const {query,pool}=await import("../../src/database.js");
+const {query,pool,withTransaction}=await import("../../src/database.js");
+const {assignWorkOrder}=await import("../../src/services/work-order-assignment.js");
 const {SYSTEM_ACTOR}=await import("../../src/services/v3-workflow-execution.js");
 const app=express();app.use(express.json());app.use("/workflow",router);app.use(errorHandler);
 const server=app.listen(0,"127.0.0.1");await once(server,"listening");
@@ -43,7 +44,15 @@ try{
  const shadow=await claim();const sh=await send("POST","/execute",shadow,machine);assert.equal(sh.status,200,JSON.stringify(sh.body));assert.equal((await state()).Status,"PENDING_ASSIGNMENT");
  assert.equal((await send("PUT","/control",{mode:"AUTONOMOUS",internalDispatchEnabled:true},auth(supervisor))).status,400);
  const approved=await send("PUT","/control",{mode:"AUTONOMOUS",internalDispatchEnabled:true,approvalReference:"Fixture institutional policy DP-001",expiresAt:new Date(Date.now()+86400000).toISOString()},auth(supervisor));assert.equal(approved.status,200,JSON.stringify(approved.body));
+ // Force a real wait, then update readiness and rediscover the new revision.
+ await query('UPDATE dbo."V3DispatchReadiness" SET "MaterialsReady"=false WHERE "WorkOrderId"=$1',[wo]);
+ const blocked=await claim();
+ const waiting=await send("POST","/execute",blocked,machine);
+ assert.equal(waiting.status,200,JSON.stringify(waiting.body));
+ assert.equal(waiting.body.status,"WAITING_DEPENDENCY");assert.equal((await state()).Status,"PENDING_ASSIGNMENT");
+ await query('UPDATE dbo."V3DispatchReadiness" SET "MaterialsReady"=true,"VerifiedAt"=clock_timestamp() WHERE "WorkOrderId"=$1',[wo]);
  const lease=await claim();
+ assert.notEqual(lease.jobId,blocked.jobId);
  const result=await send("POST","/execute",lease,machine);assert.equal(result.status,200,JSON.stringify(result.body));assert.equal(result.body.executed,true);
  const assigned=await state();assert.equal(assigned.Status,"ASSIGNED");assert.equal(assigned.AssignedBy,SYSTEM_ACTOR);assert.equal(assigned.ResponsibleLeadUserId,worker);
  assert.equal((await query('SELECT count(*)::int AS n FROM dbo."V3DispatchReservations" WHERE "WorkOrderId"=$1 AND "ReleasedAt" IS NULL',[wo])).rows[0].n,1);
@@ -55,6 +64,20 @@ try{
  assert.equal((await send("POST","/execute",lease,machine)).body.status,"STALE_LEASE");
  await assert.rejects(query('UPDATE dbo."WorkOrders" SET "ResponsibleLeadUserId"=$2 WHERE "Id"=$1',[other,worker]),e=>e.code==="23514");
  await assert.rejects(query('INSERT INTO dbo."WorkOrderPeople" ("WorkOrderId","UserId") VALUES ($1,$2)',[other,worker]),e=>e.code==="23514");
+ const replacement="10000000-0000-0000-0000-000000000003";
+ const replacementBody={assignedPartyName:"Manual replacement",responsibleLeadUserId:replacement,responsibleLeadName:"Replacement lead"};
+ const reassign=(actor,body)=>withTransaction(actor,c=>assignWorkOrder(c,{id:wo,actorId:actor,body}));
+ const originalTimestamp=new Date(assigned.AssignedAt).toISOString();
+ await assert.rejects(reassign(supervisor,replacementBody),e=>e.code==="V3_OVERRIDE_REQUIRED");
+ await assert.rejects(reassign(supervisor,{...replacementBody,overrideAutomation:true,reason:"Fixture override",expectedAssignedAt:"2000-01-01T00:00:00Z"}),e=>e.code==="V3_ASSIGNMENT_CHANGED");
+ await assert.rejects(reassign(worker,{...replacementBody,overrideAutomation:true,reason:"Fixture override",expectedAssignedAt:originalTimestamp}),e=>e.code==="FORBIDDEN");
+ assert.equal((await state()).ResponsibleLeadUserId,worker);
+ const replaced=await reassign(supervisor,{...replacementBody,overrideAutomation:true,reason:"Verified supervisor override",expectedAssignedAt:originalTimestamp});
+ assert.equal(replaced.ResponsibleLeadUserId,replacement);
+ assert.equal((await query('SELECT count(*)::int AS n FROM dbo."WorkOrderPeople" WHERE "WorkOrderId"=$1 AND "UserId"=$2',[wo,worker])).rows[0].n,0);
+ assert.equal((await query('SELECT count(*)::int AS n FROM dbo."AuditLogs" WHERE "Action"=\'V3_DISPATCH_OVERRIDE\'')).rows[0].n,1);
+ // Released original member is assignable on another order.
+ await query('UPDATE dbo."WorkOrders" SET "ResponsibleLeadUserId"=$2 WHERE "Id"=$1',[other,worker]);
  await query('UPDATE dbo."WorkOrders" SET "Status"=\'COMPLETED\' WHERE "Id"=$1',[wo]);
  assert.equal((await query('SELECT count(*)::int AS n FROM dbo."V3DispatchReservations" WHERE "WorkOrderId"=$1 AND "ReleasedAt" IS NULL',[wo])).rows[0].n,0);
  const paused=await send("PUT","/control",{mode:"MANUAL",internalDispatchEnabled:false},auth(supervisor));assert.equal(paused.status,200);
