@@ -53,5 +53,25 @@ try{
  await send("DELETE","/leave/"+leaveId);
  const final=await send("GET","");assert.equal(final.body.leaveSchemaReady,true);assert.equal(final.body.leave.length,1);assert.ok(final.body.leave[0].RevokedAt);
  assert.equal((await query('SELECT count(*)::int AS n FROM dbo."AuditLogs" WHERE "Action" IN (\'V3_LEAVE_ADD\',\'V3_LEAVE_REVOKE\')')).rows[0].n,4);
- console.log("Operational CRUD, RBAC, validation, revocation, leave overrides and audit passed.");
+ const wo="50000000-0000-0000-0000-000000000001",external="50000000-0000-0000-0000-000000000002";
+ const endpoint=async(method,id,body,who=supervisor)=>{
+  const res=await fetch("http://127.0.0.1:"+server.address().port+"/ops/work-orders/"+id+"/readiness",{method,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token(who,who===supervisor?"MAINTENANCE_SUPERVISOR":"WORKER")},...(body?{body:JSON.stringify(body)}:{})});
+  return {status:res.status,body:await res.json()};
+ };
+ const initial=await endpoint("GET",wo);assert.equal(initial.status,200);
+ const ready={materialsReady:true,equipmentReady:true,accessReady:true,authorizationReady:true,evidenceReference:"Verified fixture readiness",expiresAt:new Date(Date.now()+86400000).toISOString(),expectedUpdatedAt:initial.body.UpdatedAt};
+ const plan={plannedStartAt:new Date(Date.now()+3600000).toISOString(),plannedLaborHours:2,plannedCrewSize:1};
+ assert.equal((await endpoint("PUT",wo,{...ready,plan},worker)).status,403);
+ assert.equal((await endpoint("PUT",wo,{...ready,plan:{...plan,plannedCrewSize:0}})).status,400);
+ assert.equal((await endpoint("PUT",wo,{...ready,expectedUpdatedAt:"2000-01-01T00:00:00Z",plan})).status,409);
+ const proc=await endpoint("GET",external);
+ assert.equal((await endpoint("PUT",external,{...ready,expectedUpdatedAt:proc.body.UpdatedAt,plan})).status,400);
+ const stored=await endpoint("PUT",wo,{...ready,plan});assert.equal(stored.status,200,JSON.stringify(stored.body));
+ const checked=await endpoint("GET",wo);assert.equal(checked.body.CurrentRevision,true);assert.equal(checked.body.PlannedCrewSize,1);assert.equal(checked.body.readiness.MaterialsReady,true);
+ await query('UPDATE dbo."WorkOrders" SET "UpdatedAt"="UpdatedAt"+interval \'1 second\' WHERE "Id"=$1',[wo]);
+ assert.equal((await endpoint("GET",wo)).body.CurrentRevision,false);
+ assert.equal((await endpoint("PUT",wo,{...ready,expectedUpdatedAt:checked.body.UpdatedAt})).status,409);
+ // Leave readiness fixture empty for subsequent internal dispatch acceptance.
+ await query('DELETE FROM dbo."V3DispatchReadiness" WHERE "WorkOrderId"=$1',[wo]);
+ console.log("Operational CRUD, RBAC, validation, revocation, leave overrides, verified planning, stale readiness and audit passed.");
 }finally{await new Promise(resolve=>server.close(resolve));await pool.end();}
