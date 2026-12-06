@@ -34,5 +34,5 @@ BEGIN
  IF b."Id" IS DISTINCT FROM hi THEN RAISE EXCEPTION 'Fresh priority or retry eligibility failed'; END IF;
  IF EXISTS(SELECT 1 FROM dbo."AutomationClaimWorkflowJob"('none',30)) THEN RAISE EXCEPTION 'Delayed retry claimed'; END IF;
 END;
-$;
+$$;
 ROLLBACK;
