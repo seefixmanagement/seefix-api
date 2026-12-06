@@ -58,7 +58,8 @@ try{
   const res=await fetch("http://127.0.0.1:"+server.address().port+"/ops/work-orders/"+id+"/readiness",{method,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token(who,who===supervisor?"MAINTENANCE_SUPERVISOR":"WORKER")},...(body?{body:JSON.stringify(body)}:{})});
   return {status:res.status,body:await res.json()};
  };
- const initial=await endpoint("GET",wo);assert.equal(initial.status,200);
+ await query('UPDATE dbo."Users" SET "DepartmentOrTrade"=\'Fixture Maintenance\' WHERE "Id"=$1',[worker]);
+ const initial=await endpoint("GET",wo);assert.equal(initial.status,200);assert.ok(initial.body.departments.includes("Fixture Maintenance"));assert.equal(initial.body.departmentSchemaReady,true);
  const ready={materialsReady:true,equipmentReady:true,accessReady:true,authorizationReady:true,evidenceReference:"Verified fixture readiness",expiresAt:new Date(Date.now()+86400000).toISOString(),expectedUpdatedAt:initial.body.UpdatedAt};
  const plan={plannedStartAt:new Date(Date.now()+3600000).toISOString(),plannedLaborHours:2,plannedCrewSize:1};
  assert.equal((await endpoint("PUT",wo,{...ready,plan},worker)).status,403);
@@ -66,8 +67,9 @@ try{
  assert.equal((await endpoint("PUT",wo,{...ready,expectedUpdatedAt:"2000-01-01T00:00:00Z",plan})).status,409);
  const proc=await endpoint("GET",external);
  assert.equal((await endpoint("PUT",external,{...ready,expectedUpdatedAt:proc.body.UpdatedAt,plan})).status,400);
- const stored=await endpoint("PUT",wo,{...ready,plan});assert.equal(stored.status,200,JSON.stringify(stored.body));
- const checked=await endpoint("GET",wo);assert.equal(checked.body.CurrentRevision,true);assert.equal(checked.body.PlannedCrewSize,1);assert.equal(checked.body.readiness.MaterialsReady,true);
+ assert.equal((await endpoint("PUT",wo,{...ready,requiredDepartment:"Nonexistent department",plan})).status,400);
+ const stored=await endpoint("PUT",wo,{...ready,requiredDepartment:"Fixture Maintenance",plan});assert.equal(stored.status,200,JSON.stringify(stored.body));
+ const checked=await endpoint("GET",wo);assert.equal(checked.body.CurrentRevision,true);assert.equal(checked.body.PlannedCrewSize,1);assert.equal(checked.body.readiness.MaterialsReady,true);assert.equal(checked.body.readiness.RequiredDepartment,"Fixture Maintenance");
  await query('UPDATE dbo."WorkOrders" SET "UpdatedAt"="UpdatedAt"+interval \'1 second\' WHERE "Id"=$1',[wo]);
  assert.equal((await endpoint("GET",wo)).body.CurrentRevision,false);
  assert.equal((await endpoint("PUT",wo,{...ready,expectedUpdatedAt:checked.body.UpdatedAt})).status,409);
