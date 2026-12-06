@@ -31,3 +31,16 @@ Resource readiness (02.05) is implemented through the existing authorized superv
 
 ## What is still not certified
 The 204-entry defect catalog is draft review material; no technical institutional validation asserted. Current Neon schema rehearsal, real detector accuracy, real Ollama performance, full cross-component browser/device regression, actual historical agreement and production cutover remain release gates. Source-level or isolated CI success does not certify any of these.
+
+## Local inference benchmark (no database writes)
+The Rust repository now contains `examples/v3_benchmark.rs`. Create a JSON manifest of independently reviewed cases, each containing `id`, `images` (1–5 authorized local image paths relative to the manifest), and `expected_min_urgency` (Low, Medium, High or Critical). Use both routine and safety-critical examples and distinct single-/multi-photo cases; do not fabricate ground truth.
+
+From the Rust repository on the AI laptop with Ollama running:
+
+```powershell
+cargo run --release --example v3_benchmark -- .\benchmark-cases.json .\benchmark-results.json 3
+```
+
+The command uses the same image preparation, contact sheet, compact visual assessment and hard safety floors, with a 75-second inference deadline. It does not read/write Neon, test detector accuracy or measure service queue latency. Run in a controlled test session so it does not compete with campus jobs. It records actual per-case output, minimum urgency agreement, latency percentiles and failures. A minimum-urgency pass is not a complete accuracy assessment.
+
+The completion worker now sends all 1–5 original images and 1–5 completion images in separate before/after groups. The API recognizes the new v3-visual-evidence-2 contract and checks submitted/distinct counts against current authenticated evidence; legacy v1 only covers single-before cases. Incomplete coverage or duplicate bytes cannot authorize automatic closure. Qualified sign-off remains mandatory where required. Real multi-view model accuracy still needs acceptance.
