@@ -5,6 +5,7 @@ process.env.DATABASE_URL="postgresql://test:fixture-only@localhost:5432/seefix_s
 process.env.DATABASE_SSLMODE="disable";
 const {query,pool}=await import("../../src/database.js");
 const {executeWorkflowJob}=await import("../../src/services/v3-workflow-execution.js");
+const {workOrderAccess}=await import("../../src/services/work-order-access.js");
 const sup="10000000-0000-0000-0000-000000000002",skill="20000000-0000-0000-0000-000000000001";
 const workers=["92000000-0000-4000-8000-000000000001","92000000-0000-4000-8000-000000000002"];
 const orders=["93000000-0000-4000-8000-000000000001","93000000-0000-4000-8000-000000000002"];
@@ -23,7 +24,7 @@ try{
  // Previous tests use other users; avoid accidentally matching them.
  await query('UPDATE dbo."V3WorkerAvailability" SET "RevokedAt"=now() WHERE "RevokedAt" IS NULL');
  for(const id of workers){
-  await query(`INSERT INTO dbo."Users" ("Id","FullName","Role","Email","IsActive") VALUES ($1,$2,'WORKER',$3,true)`,[id,"Fixture crew "+id.slice(-1),id+"@example.invalid"]);
+  await query(`INSERT INTO dbo."Users" ("Id","FullName","Role","Email","IsActive","DepartmentOrTrade") VALUES ($1,$2,'WORKER',$3,true,'Fixture Electrical')`,[id,"Fixture crew "+id.slice(-1),id+"@example.invalid"]);
   await query(`INSERT INTO dbo."V3WorkerQualifications" ("UserId","SkillId","Proficiency","EvidenceReference","VerifiedBy","ExpiresAt") VALUES ($1,$2,5,'fixture',$3,now()+interval '1 day')`,[id,skill,sup]);
   await query(`INSERT INTO dbo."V3WorkerAvailability" ("UserId","AvailableFrom","AvailableUntil","RecordedBy") VALUES ($1,now(),now()+interval '1 day',$2)`,[id,sup]);
  }
@@ -33,7 +34,7 @@ try{
   await query('INSERT INTO dbo."MaintenanceReviews" ("Id","Status","Decision","FinalUrgency") VALUES ($1,\'COMPLETED\',\'INTERNAL\',\'Low\')',[reviews[i]]);
   await query('INSERT INTO dbo."MaintenanceRequestSkills" ("MaintenanceRequestId","SkillId","MinimumProficiencyLevel","IsRequired","IsLeadSkill") VALUES ($1,$2,3,true,true)',[requests[i],skill]);
   await query(`INSERT INTO dbo."WorkOrders" ("Id","WorkOrderNo","ReportId","Status","ExecutionType","RouteType","MaintenanceReviewId","MaintenanceRequestId","PlannedStartAt","PlannedLaborHours","PlannedCrewSize") VALUES ($1,$2,$3,'PENDING_ASSIGNMENT','INTERNAL','INTERNAL',$4,$5,now()+interval '1 hour',2,2)`,[orders[i],"WO-CONCURRENT-"+i,reports[i],reviews[i],requests[i]]);
-  await query(`INSERT INTO dbo."V3DispatchReadiness" ("WorkOrderId","WorkOrderUpdatedAt","MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady","EvidenceReference","VerifiedBy","ExpiresAt") SELECT "Id","UpdatedAt",true,true,true,true,'fixture',$2,now()+interval '1 day' FROM dbo."WorkOrders" WHERE "Id"=$1`,[orders[i],sup]);
+  await query(`INSERT INTO dbo."V3DispatchReadiness" ("WorkOrderId","WorkOrderUpdatedAt","MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady","EvidenceReference","VerifiedBy","ExpiresAt","RequiredDepartment") SELECT "Id","UpdatedAt",true,true,true,true,'fixture',$2,now()+interval '1 day','Fixture Electrical' FROM dbo."WorkOrders" WHERE "Id"=$1`,[orders[i],sup]);
  }
  await query(`UPDATE dbo."V3AutomationControl" SET "Mode"='AUTONOMOUS',"InternalDispatchEnabled"=true,"ApprovedBy"=$1,"ApprovalReference"='fixture concurrent dispatch',"ExpiresAt"=now()+interval '1 day',"Revision"="Revision"+1 WHERE "Id"=1`,[sup]);
  await discover();
@@ -46,6 +47,12 @@ try{
  const current=(await query('SELECT "Id","Status" FROM dbo."WorkOrders" WHERE "Id"=ANY($1::uuid[])',[orders])).rows;
  assert.equal(current.find(x=>x.Id===winner).Status,"ASSIGNED");
  assert.equal(current.find(x=>x.Id===loser).Status,"PENDING_ASSIGNMENT");
+ const assigned=(await query('SELECT "ResponsibleLeadUserId","AssignedPartyName" FROM dbo."WorkOrders" WHERE "Id"=$1',[winner])).rows[0];
+ assert.equal(assigned.AssignedPartyName,"Fixture Electrical maintenance crew");
+ const member=workers.find(x=>x!==assigned.ResponsibleLeadUserId);
+ assert.equal((await workOrderAccess(winner,{id:member,role:"WORKER"},{readOnly:true})).accessMode,"READ_ONLY");
+ await assert.rejects(workOrderAccess(winner,{id:member,role:"WORKER"}),e=>e.code==="FORBIDDEN");
+ await assert.rejects(workOrderAccess(winner,{id:"10000000-0000-0000-0000-000000000001",role:"WORKER"},{readOnly:true}),e=>e.code==="FORBIDDEN");
  const reservations=(await query('SELECT "WorkOrderId","UserId" FROM dbo."V3DispatchReservations" WHERE "UserId"=ANY($1::uuid[]) AND "ReleasedAt" IS NULL',[workers])).rows;
  assert.equal(reservations.length,2);assert.ok(reservations.every(x=>x.WorkOrderId===winner));
  await discover();
@@ -53,6 +60,7 @@ try{
  assert.equal((await executeWorkflowJob(pending)).status,"WAITING_DEPENDENCY");
  await query('UPDATE dbo."WorkOrders" SET "Status"=\'COMPLETED\' WHERE "Id"=$1',[winner]);
  assert.equal((await query('SELECT count(*)::int AS n FROM dbo."V3DispatchReservations" WHERE "WorkOrderId"=$1 AND "ReleasedAt" IS NULL',[winner])).rows[0].n,0);
+ await assert.rejects(workOrderAccess(winner,{id:member,role:"WORKER"},{readOnly:true}),e=>e.code==="FORBIDDEN");
  await discover();
  const resume=await claim("fixture-concurrent-resume");assert.equal(resume.entity,loser);
  assert.equal((await executeWorkflowJob(resume)).executed,true);
