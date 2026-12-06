@@ -32,7 +32,7 @@ export async function activatePolicyApproval(c,actor,id){
  await c.query('UPDATE dbo."V3PolicyApprovals" SET "Active"=false WHERE "Active" AND "Id"<>$1',[id]);
  const active=(await c.query('UPDATE dbo."V3PolicyApprovals" SET "Active"=true,"ActivatedAt"=clock_timestamp() WHERE "Id"=$1 RETURNING *',[id])).rows[0];
  // A policy version change must not silently leave execution enabled under old approval.
- await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"='SHADOW',"InternalDispatchEnabled"=false,"ExternalDispatchEnabled"=false,"RoutingEnabled"=false,"CompletionEnabled"=false,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1`);
+ await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"='SHADOW',"InternalDispatchEnabled"=false,"ExternalDispatchEnabled"=false,"RoutingEnabled"=false,"CompletionEnabled"=false,"HybridDispatchEnabled"=false,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1`);
  await audit(c,actor,"V3_POLICY_ACTIVATED",{approvalId:id,version:row.Version});
  return active;
 }
@@ -40,7 +40,7 @@ export async function revokePolicyApproval(c,actor,id){
  await lock(c,actor);id=bigint(id);
  const row=(await c.query('UPDATE dbo."V3PolicyApprovals" SET "Active"=false,"RevokedAt"=clock_timestamp(),"RevokedBy"=$2 WHERE "Id"=$1 AND "RevokedAt" IS NULL RETURNING *',[id,actor])).rows[0];
  if(!row)fail("Approval missing or already revoked.","V3_POLICY_NOT_APPROVED",409);
- await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"='SHADOW',"InternalDispatchEnabled"=false,"ExternalDispatchEnabled"=false,"RoutingEnabled"=false,"CompletionEnabled"=false,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1`);
+ await c.query(`UPDATE dbo."V3AutomationControl" SET "Mode"='SHADOW',"InternalDispatchEnabled"=false,"ExternalDispatchEnabled"=false,"RoutingEnabled"=false,"CompletionEnabled"=false,"HybridDispatchEnabled"=false,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1`);
  await audit(c,actor,"V3_POLICY_REVOKED",{approvalId:id});
  return row;
 }

@@ -5,7 +5,7 @@ const nonblank = v => typeof v === "string" && v.trim().length > 0;
 const level = v => v != null && v !== "" && Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 5;
 const review = reason => ({action:"HUMAN_REVIEW",reason,executionAllowed:false});
 const wait = reason => ({action:"WAIT_DEPENDENCY",reason,executionAllowed:false});
-export function recommendDispatch({order,requirements=[],workers=[],readiness,external,now=new Date()}) {
+export function recommendDispatch({order,requirements=[],workers=[],readiness,external,hybrid=null,now=new Date()}) {
   const at=time(now);
   if (!Number.isFinite(at) || !order || order.Status!=="PENDING_ASSIGNMENT") return review("Work order not pending assignment.");
   if (order.ReviewStatus!=="COMPLETED" || !["INTERNAL","PROCUREMENT"].includes(order.ReviewDecision) || order.ReviewDecision!==order.RouteType) return review("Maintenance routing not authorized.");
@@ -27,7 +27,12 @@ export function recommendDispatch({order,requirements=[],workers=[],readiness,ex
       !["EMAIL","DOCUMENT","DIRECT_COORDINATION"].includes(external.DeliveryChannel)||!nonblank(external.EvidenceReference)) return wait("Verified external coordinator or delivery channel is missing.");
     if (order.OutcomeLeadUserId && (order.OutcomeLeadActive!==true || !roles.has(order.OutcomeLeadRole))) return review("Procurement named a registered lead whose access is not verified.");
     if (external.DeliveryChannel==="EMAIL" && !nonblank(order.OutcomeLeadEmail)) return wait("Verified email delivery requires an outcome email address.");
-    return {action:"RECOMMEND_EXTERNAL",party:order.OutcomeParty,leadUserId:order.OutcomeLeadUserId||null,leadName:order.OutcomeLeadName||null,coordinatorUserId:external.CoordinatorUserId,deliveryChannel:external.DeliveryChannel,reason:"Approved outcome and current readiness/coordination records match; delivery has not occurred.",executionAllowed:false};
+    const result={action:"RECOMMEND_EXTERNAL",party:order.OutcomeParty,leadUserId:order.OutcomeLeadUserId||null,leadName:order.OutcomeLeadName||null,coordinatorUserId:external.CoordinatorUserId,deliveryChannel:external.DeliveryChannel,reason:"Approved outcome and current readiness/coordination records match; delivery has not occurred.",executionAllowed:false};
+    if(!hybrid)return result;
+    if(hybrid.CurrentRevision!==true||hybrid.VerifierActive!==true||hybrid.ProcurementOutcomeId!==order.ProcurementOutcomeId||time(hybrid.ExpiresAt)<end||!nonblank(hybrid.EvidenceReference))return wait("Verified hybrid internal support plan is stale or incomplete.");
+    const internal=recommendDispatch({order:{...order,ExecutionType:"INTERNAL",RouteType:"INTERNAL",ReviewDecision:"INTERNAL",PlannedCrewSize:hybrid.InternalCrewSize},requirements,workers:workers.filter(w=>w.Id!==order.OutcomeLeadUserId),readiness:{...readiness,RequiredDepartment:hybrid.RequiredDepartment},now});
+    if(internal.action!=="RECOMMEND_INTERNAL")return internal;
+    return {...result,action:"RECOMMEND_HYBRID",internalLeadUserId:internal.leadUserId,crewUserIds:internal.crewUserIds,department:internal.department,reason:"Approved external outcome and verified internal support crew; delivery remains pending."};
   }
   if (order.RouteType==="PROCUREMENT" && (order.OutcomeHandoffStatus!=="COMPLETED" || order.OutcomeExecutionType!=="INTERNAL")) return review("Internal procurement outcome not verified.");
   const required=requirements.filter(r=>r.IsRequired===true||r.IsLeadSkill===true);

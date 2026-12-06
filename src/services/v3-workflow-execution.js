@@ -4,6 +4,7 @@ import { ApiError } from "../errors.js";
 import { dispatchPreview } from "./v3-dispatch-preview.js";
 import { assignWorkOrder } from "./work-order-assignment.js";
 import { activePolicy } from "./v3-policy-governance.js";
+import { reserveHybridCrew } from "./v3-hybrid-dispatch.js";
 import { dispatchExternal } from "./v3-external-dispatch.js";
 import { createNotification } from "./notifications.js";
 export const SYSTEM_ACTOR="f3000000-0000-4000-8000-000000000001";
@@ -36,7 +37,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
    await finish(c,job,owner,attempt,decision.status==="SUPERSEDED"?"COMPLETED":decision.status,decision.reason);
    await c.query("COMMIT");return {status:decision.status,executed:decision.executed===true,action:decision.action};
   }
-  const enabled=approved&&(control.InternalDispatchEnabled===true||control.ExternalDispatchEnabled===true);
+  const enabled=approved&&(control.InternalDispatchEnabled===true||control.ExternalDispatchEnabled===true||control.HybridDispatchEnabled===true);
   if(!enabled||job.TaskType!=="DISPATCH"){
    const status=(await c.query('SELECT dbo."V3EvaluateWorkflowJob"($1,$2,$3) AS status',[job.Id,owner,attempt])).rows[0].status;
    await c.query("COMMIT");return {status};
@@ -48,7 +49,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   }
   const isInternal=order.ExecutionType==="INTERNAL";
   const isExternal=["AGENCY","CONTRACTOR","INDIVIDUAL","GROUP"].includes(order.ExecutionType)&&order.RouteType==="PROCUREMENT";
-  if(!(isInternal&&control.InternalDispatchEnabled===true||isExternal&&control.ExternalDispatchEnabled===true)||!["INTERNAL","PROCUREMENT"].includes(order.RouteType)){
+  if(!(isInternal&&control.InternalDispatchEnabled===true||isExternal&&(control.ExternalDispatchEnabled===true||control.HybridDispatchEnabled===true))||!["INTERNAL","PROCUREMENT"].includes(order.RouteType)){
    await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","External and hybrid dispatch not enabled by this policy.");
    await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
   }
@@ -67,8 +68,13 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   const priorCrew=(await c.query('SELECT 1 FROM dbo."WorkOrderPeople" WHERE "WorkOrderId"=$1 LIMIT 1',[order.Id])).rows[0];
   if(priorCrew){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Existing crew records require review.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
   const preview=await dispatchPreview(c,order.Id);
-  if(isExternal&&preview.action==="RECOMMEND_EXTERNAL"){
+  if(isExternal&&((preview.action==="RECOMMEND_EXTERNAL"&&control.ExternalDispatchEnabled===true)||(preview.action==="RECOMMEND_HYBRID"&&control.HybridDispatchEnabled===true))){
+   let crew=[];
+   if(preview.action==="RECOMMEND_HYBRID"){
+    crew=await reserveHybridCrew(c,job,order,preview);
+   }
    const external=await dispatchExternal(c,{job,order,preview,actorId:SYSTEM_ACTOR,control});
+   for(const m of crew)await createNotification(c,{userId:m.Id,type:"WORK_ORDER_ASSIGNED",title:"Hybrid crew support assignment",message:external.assigned.WorkOrderNo+" requires your internal support. Coordinate with the lead.",entityType:"WORK_ORDER",entityId:order.Id,deduplicationKey:"v3-hybrid:"+job.Id+":"+m.Id,payload:{status:"ASSIGNED"}});
    await finish(c,job,owner,attempt,"COMPLETED","Approved external party assigned; delivery and acknowledgment pending.");
    await c.query("COMMIT");return {status:"COMPLETED",executed:true,workOrderId:order.Id,deliveryStatus:external.delivery.Status};
   }

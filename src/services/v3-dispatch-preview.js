@@ -1,3 +1,4 @@
+import { getHybridPlan } from "./v3-hybrid-dispatch.js";
 import { recommendDispatch } from "./v3-dispatch-matcher.js";
 import { ApiError } from "../errors.js";
 
@@ -47,5 +48,6 @@ export async function dispatchPreview(client,id) {
     ,COALESCE((SELECT jsonb_agg(jsonb_build_object('LeaveFrom',l."LeaveFrom",'LeaveUntil',l."LeaveUntil",'RevokedAt',l."RevokedAt"))
       FROM dbo."V3WorkerLeave" l WHERE l."UserId"=u."Id" AND l."RevokedAt" IS NULL AND l."LeaveUntil">now()),'[]'::jsonb) AS leave
     FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')`,[id])).rows;
-  return recommendDispatch({order,requirements,workers,readiness:ready,external});
+  const hybrid=await getHybridPlan(client,id);
+  return recommendDispatch({order,requirements,workers,readiness:ready,external,hybrid});
 }

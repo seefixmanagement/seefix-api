@@ -1,3 +1,4 @@
+import { getHybridPlan,saveHybridPlan,resetExternalDispatch } from "../services/v3-hybrid-dispatch.js";
 import { screenUploads, bindImageChecks } from "../services/v3-image-authenticity.js";
 import { createHash } from "node:crypto";
 import { Router } from "express";
@@ -81,6 +82,16 @@ router.get("/:id/dispatch-preview", ASSIGN_ROLES, async (req,res,next)=>{
     res.json({preview});
   } catch(e){next(e);}
 });
+router.get("/:id/hybrid-plan",ASSIGN_ROLES,async(req,res,next)=>{try{
+ const order=(await query('SELECT "Id","Status","UpdatedAt"::text AS "ExactRevision" FROM dbo."WorkOrders" WHERE "Id"=$1',[req.params.id])).rows[0];
+ res.set("Cache-Control","no-store");res.json({order,plan:await getHybridPlan({query},req.params.id)});
+}catch(e){next(e);}});
+router.put("/:id/hybrid-plan",requireRoles("ADMIN","MAINTENANCE_SUPERVISOR"),async(req,res,next)=>{try{
+ res.json({plan:await withTransaction(req.user.id,c=>saveHybridPlan(c,req.user.id,req.params.id,req.body??{}))});
+}catch(e){next(e);}});
+router.post("/:id/external-reset",requireRoles("ADMIN","MAINTENANCE_SUPERVISOR"),async(req,res,next)=>{try{
+ res.json({workOrder:await withTransaction(req.user.id,c=>resetExternalDispatch(c,req.user.id,req.params.id,req.body??{}))});
+}catch(e){next(e);}});
 router.get("/:id/external-delivery",WORK_ROLES,async(req,res,next)=>{try{
  await workOrderAccess(req.params.id,req.user,{readOnly:true});
  const delivery=await currentExternalDispatch({query},req.params.id);

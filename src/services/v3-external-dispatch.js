@@ -3,7 +3,7 @@ import { assignWorkOrder } from "./work-order-assignment.js";
 import { createNotification } from "./notifications.js";
 
 export async function dispatchExternal(c,{job,order,preview,actorId,control}){
- if(preview.action!=="RECOMMEND_EXTERNAL"||order.RouteType!=="PROCUREMENT"||!order.ProcurementOutcomeId)throw new ApiError(409,"External recommendation is not eligible.","V3_EXTERNAL_NOT_READY");
+ if(!["RECOMMEND_EXTERNAL","RECOMMEND_HYBRID"].includes(preview.action)||order.RouteType!=="PROCUREMENT"||!order.ProcurementOutcomeId)throw new ApiError(409,"External recommendation is not eligible.","V3_EXTERNAL_NOT_READY");
  const outcome=(await c.query('SELECT * FROM dbo."ProcurementOutcomes" WHERE "Id"=$1 FOR SHARE',[order.ProcurementOutcomeId])).rows[0];
  if(!outcome||outcome.AssignedPartyName!==preview.party||String(outcome.ResponsibleLeadUserId||"")!==String(preview.leadUserId||"")||String(outcome.ResponsibleLeadName||"")!==String(preview.leadName||""))throw new ApiError(409,"Procurement outcome changed.","V3_STALE_OUTCOME");
  const operator=(await c.query('SELECT "Id","Role","IsActive" FROM dbo."Users" WHERE "Id"=$1 FOR SHARE',[preview.coordinatorUserId])).rows[0];
@@ -14,14 +14,14 @@ export async function dispatchExternal(c,{job,order,preview,actorId,control}){
   responsibleLeadName:outcome.ResponsibleLeadName??null,responsibleLeadEmail:outcome.ResponsibleLeadEmail??null,
   responsibleLeadContact:outcome.ResponsibleLeadContact??null,reason:"V3 automatic external assignment; approval "+control.ApprovalReference
  }});
- const delivery=(await c.query(`INSERT INTO dbo."V3ExternalDispatches" ("WorkOrderId","ProcurementOutcomeId","JobId","CoordinatorUserId","AssignedAt","DeliveryChannel")
- SELECT "Id",$2,$3,$4,"AssignedAt",$5 FROM dbo."WorkOrders" WHERE "Id"=$1 RETURNING *`,[order.Id,outcome.Id,job.Id,operator.Id,preview.deliveryChannel])).rows[0];
+ const delivery=(await c.query(`INSERT INTO dbo."V3ExternalDispatches" ("WorkOrderId","ProcurementOutcomeId","JobId","CoordinatorUserId","AssignedAt","DeliveryChannel","InternalLeadUserId")
+ SELECT "Id",$2,$3,$4,"AssignedAt",$5,$6 FROM dbo."WorkOrders" WHERE "Id"=$1 RETURNING *`,[order.Id,outcome.Id,job.Id,operator.Id,preview.deliveryChannel,preview.internalLeadUserId??null])).rows[0];
  await createNotification(c,{userId:operator.Id,type:"WORK_ORDER_ASSIGNED",title:"External work coordination required",
   message:assigned.WorkOrderNo+" is assigned to the approved external party. Record actual delivery and acknowledgment before starting work.",
   entityType:"WORK_ORDER",entityId:order.Id,payload:{status:"ASSIGNED",deliveryStatus:"PENDING_DELIVERY"},
   deduplicationKey:"v3-external:"+job.Id+":coordinator"});
  await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","OldData","NewData","Metadata")
- VALUES ($1,'SYSTEM','V3_DISPATCH_EXTERNAL','WORK_ORDER',$2,$3::jsonb,$4::jsonb,$5::jsonb)`,[actorId,order.Id,JSON.stringify({status:order.Status}),JSON.stringify({status:assigned.Status,party:assigned.AssignedPartyName,leadUserId:assigned.ResponsibleLeadUserId,coordinatorUserId:operator.Id,deliveryStatus:delivery.Status}),JSON.stringify({jobId:String(job.Id),revision:job.RevisionKey,policy:"DP-003",approvalReference:control.ApprovalReference,approvedBy:control.ApprovedBy})]);
+ VALUES ($1,'SYSTEM',$6,'WORK_ORDER',$2,$3::jsonb,$4::jsonb,$5::jsonb)`,[actorId,order.Id,JSON.stringify({status:order.Status}),JSON.stringify({status:assigned.Status,party:assigned.AssignedPartyName,leadUserId:assigned.ResponsibleLeadUserId,coordinatorUserId:operator.Id,deliveryStatus:delivery.Status}),JSON.stringify({jobId:String(job.Id),revision:job.RevisionKey,policy:preview.action==="RECOMMEND_HYBRID"?"DP-004":"DP-003",crewUserIds:preview.crewUserIds??[],internalLeadUserId:preview.internalLeadUserId??null,approvalReference:control.ApprovalReference,approvedBy:control.ApprovedBy}),preview.action==="RECOMMEND_HYBRID"?"V3_DISPATCH_HYBRID":"V3_DISPATCH_EXTERNAL"]);
  return {assigned,delivery};
 }
 export async function externalDispatchSchemaReady(db){

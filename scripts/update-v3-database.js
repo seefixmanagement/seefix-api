@@ -19,6 +19,7 @@ const migrations = [
   "2026-12-06-v3-image-authenticity.sql",
   "2026-12-06-v3-policy-governance.sql",
   "2026-12-06-v3-decisions.sql",
+  "2026-12-06-v3-hybrid-dispatch.sql",
 ];
 const base = {
   ReportImages:"Id ReportId CloudinaryAssetId PublicId Version CreatedAt",
@@ -39,14 +40,15 @@ const base = {
   v_ReportPriorityLive: "Id LivePriorityScore",
 };
 const added = {
+  V3HybridPlans:"WorkOrderId ProcurementOutcomeId WorkOrderUpdatedAt InternalCrewSize RequiredDepartment EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
   V3RoutingEvidence:"ReportId SourceRevision Kind DuplicateTargetId EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
   V3CompletionPolicies:"Id CapabilityPolicyId VerificationMode MinimumImages AllowRoutineRework EvidenceReference ApprovedBy ApprovedAt RevokedAt RevokedBy",
   V3CompletionSignoffs:"WorkOrderId SourceRevision PolicyId InspectorUserId Outcome EvidenceReference VerifiedBy VerifiedAt ExpiresAt",
   V3PolicyApprovals: "Id Version RulesSnapshot ApprovalReference ApprovedBy ApprovedAt ExpiresAt Active ActivatedAt RevokedAt RevokedBy",
   V3CapabilityPolicies: "ExactScopeOfWork Id PolicyApprovalId CategoryId DefectCode RequiredService RequiredCapability Route ScopeReference ScopeConditions SkillsSnapshot ApprovedBy ApprovedAt RevokedAt RevokedBy",
   V3ImageChecks: "Id UserId Purpose AssetId PublicId AssetVersion Sha256 ProviderVersion Status Score EntityId CheckedAt BoundAt",
-  V3ExternalDispatches: "Id WorkOrderId ProcurementOutcomeId JobId CoordinatorUserId AssignedAt DeliveryChannel Status DeliveryReference DeliveredBy DeliveredAt AcknowledgmentReference AcknowledgedBy AcknowledgedAt",
-  V3AutomationControl: "RoutingEnabled CompletionEnabled ExternalDispatchEnabled Id Mode InternalDispatchEnabled ApprovalReference ApprovedBy ExpiresAt Revision UpdatedAt",
+  V3ExternalDispatches: "InternalLeadUserId ResetAt ResetBy ResetReason Id WorkOrderId ProcurementOutcomeId JobId CoordinatorUserId AssignedAt DeliveryChannel Status DeliveryReference DeliveredBy DeliveredAt AcknowledgmentReference AcknowledgedBy AcknowledgedAt",
+  V3AutomationControl: "HybridDispatchEnabled RoutingEnabled CompletionEnabled ExternalDispatchEnabled Id Mode InternalDispatchEnabled ApprovalReference ApprovedBy ExpiresAt Revision UpdatedAt",
   V3DispatchReservations: "Id WorkOrderId UserId JobId ReservedAt ReleasedAt",
   V3WorkflowJobs: "Facts Id TaskType EntityId RevisionKey Priority Status AvailableAt Attempts MaxAttempts LeaseOwner LeaseUntil LastReason CreatedAt UpdatedAt",
   V3PolicyVersions: "Version Status Rules CreatedAt",
