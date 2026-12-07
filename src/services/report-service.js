@@ -72,7 +72,7 @@ export function clientRequestHash(fields, imageDigests) {
   return sha256(
     JSON.stringify([
       text(fields.description),
-      text(fields.evidenceReviewRequested===true?reviewNotes(fields.notes):fields.notes),
+      text(fields.notes),
       text(fields.locationId),
       text(fields.building),
       text(fields.floor),
@@ -80,6 +80,7 @@ export function clientRequestHash(fields, imageDigests) {
       fields.gpsLat ?? null,
       fields.gpsLng ?? null,
       imageDigests,
+      ...(fields.evidenceReviewRequested===true?["EVIDENCE_REVIEW_ONLY"]:[]),
     ]),
   );
 }

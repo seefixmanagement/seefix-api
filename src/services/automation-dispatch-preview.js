@@ -2,11 +2,12 @@ import { getHybridPlan } from "./automation-hybrid-dispatch.js";
 import { recommendDispatch } from "./automation-dispatch-matcher.js";
 import { ApiError } from "../errors.js";
 import {isTestReport,testReportIdentity,isTestAccount} from "./automation-test-scope.js";
+import {hasReviewMarker} from "./image-quality.js";
 
 // Read current database evidence, not caller/LLM assertions. All callers use a
 // transaction; this is advisory and does not reserve capacity.
 export async function dispatchPreview(client,id) {
-  const order = (await client.query(`SELECT w.*, rv."Status" AS "ReviewStatus",rv."Decision" AS "ReviewDecision",
+  const order = (await client.query(`SELECT w.*, rv."Status" AS "ReviewStatus",rv."Decision" AS "ReviewDecision",to_jsonb(r)->>'Notes' AS "ReportEvidenceNotes",
     CASE WHEN rv."FinalUrgency" IN ('Low','Medium') AND r."AiRecommendedUrgency" IN ('Low','Medium') AND r."AiNeedsReview" IS FALSE
       AND r."RiskImmediateDanger" IS FALSE AND r."RiskElectricalExposure" IS FALSE
       AND r."RiskFireOrSmokeIndicator" IS FALSE AND r."RiskStructuralInstabilityIndicator" IS FALSE
@@ -23,6 +24,7 @@ export async function dispatchPreview(client,id) {
     LEFT JOIN dbo."Users" u ON u."Id"=po."ResponsibleLeadUserId"
     WHERE w."Id"=$1`,[id])).rows[0];
   if(!order) throw new ApiError(404,"Work Order was not found.","WORK_ORDER_NOT_FOUND");
+  if(hasReviewMarker(order.ReportEvidenceNotes))return {action:"HUMAN_REVIEW",reason:"Report contains explicitly unverified evidence; independent human dispatch only.",executionAllowed:false};
   const ready=(await client.query(`SELECT d.* FROM dbo."DispatchReadiness" d
     JOIN dbo."Users" u ON u."Id"=d."VerifiedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
     WHERE d."WorkOrderId"=$1 AND EXISTS (SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"=d."WorkOrderId" AND w."UpdatedAt"=d."WorkOrderUpdatedAt")`,[id])).rows[0];

@@ -2,6 +2,7 @@ import { ApiError } from "../errors.js";
 import { buildRoutingPlan,planningReason } from "./automation-routing-planning.js";
 import {scopeApproved} from "./automation-reusable-scope.js";
 import {DEEPAI_SCREENING_VERSION} from "./automation-image-authenticity.js";
+import {hasReviewMarker} from "./image-quality.js";
 import {isTestApproval,isTestReport,testReportIdentity} from "./automation-test-scope.js";
 import {config} from "../config.js";
 import { evaluatePolicy,POLICY } from "./automation-policy.js";
@@ -72,6 +73,7 @@ async function knownDuplicate(c,r){
 export async function routingDecision(c,id,{lock=false,detectorVersion=DEEPAI_SCREENING_VERSION}={}){
  const r=await reportSource(c,id,lock);
  if(!r||r.Status!=="PENDING_REVIEW"||r.AgentStatus!=="COMPLETED")return review("Report is no longer awaiting assessed routing.");
+ if(hasReviewMarker(r.Notes))return {...review("Explicit unverified evidence request: independent human review only."),sourceRevision:r.SourceRevision};
  const e=await currentRoutingEvidence(c,r),m=await draftFor(c,id,lock);
  const matrix=await activePolicy(c);
  if(isTestApproval(matrix?.ApprovalReference)&&!isTestReport(await testReportIdentity(c,id)))return {...review("Regression-only matrix does not apply to ordinary reports."),sourceRevision:r.SourceRevision};
@@ -154,6 +156,7 @@ export async function recordCompletionSignoff(c,actor,id,b){
  if(!uuid(id)||!uuid(b.inspectorUserId)||!["ACCEPTABLE","DEFECT_REMAINS"].includes(b.outcome)||!text(b.evidenceReference)||b.confirmIndependentInspection!==true)bad("Qualified inspection evidence and outcome required.");
  const w=await orderSource(c,id,true);
  if(!w||w.Status!=="COMPLETION_SUBMITTED"||w.CompletionAgentStatus!=="COMPLETED"||w.SourceRevision!==b.expectedRevision)bad("Completion assessment changed or not ready.","AUTOMATION_STALE_COMPLETION",409);
+ if(hasReviewMarker(w.RepairNotes)||hasReviewMarker(r?.Notes))return {...review("Explicit unverified evidence request: independent human completion review only."),sourceRevision:w.SourceRevision};
  const p=await completionPolicy(c,w);
  if(!p||!await qualifiedInspector(c,w,b.inspectorUserId))bad("Current scoped completion policy and independently qualified inspector required.","AUTOMATION_SIGNOFF_REQUIRED",409);
  const row=(await c.query(`INSERT INTO dbo."CompletionSignoffs" ("WorkOrderId","SourceRevision","PolicyId","InspectorUserId","Outcome","EvidenceReference","VerifiedBy","ExpiresAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8)

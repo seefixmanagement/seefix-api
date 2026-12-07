@@ -210,3 +210,5 @@ Create a reviewed local JSON manifest with runId, confirmDemoOnly:true, confirmR
 ### Unified DeepAI screening
 
 Use the existing Mobile Reporter DeepAI upload/query protocol through the API for both report and completion evidence. See IMAGE_DETECTOR_CONTRACT.md. The acceptance runner tests this exact adapter, not an unrelated detector. No global enforcement change or new environment is implied. Set the explicit DeepAI approval switch only after provider access/transfer approval.
+
+Image quality and explicit evidence review now use the DeepAI adapter revision deepai-upload-query-v2-quality. Independent generated pixel fixtures verify dark, blurred/flat and detailed JPEG/PNG/WebP decoding. The eleven uploaded owner samples must be tested locally, never committed as CI fixtures. A review-only report is barred from automatic routing, dispatch and completion; manual independent assessment remains available. Live provider accuracy and live completion acceptance remain distinct from software tests.

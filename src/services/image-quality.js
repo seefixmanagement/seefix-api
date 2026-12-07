@@ -8,6 +8,7 @@ export function reviewRequested(value){
  throw new TypeError("evidenceReviewRequested must be a boolean");
 }
 export function reviewNotes(notes){return REVIEW_MARKER+(notes?"\n"+String(notes):"");}
+export function hasReviewMarker(notes){return typeof notes==="string"&&notes.startsWith(REVIEW_MARKER);}
 // The same grayscale and four-neighbor Laplacian algorithm is used in both clients.
 // Measurements are quality warnings, not authenticity scores.
 export function measureQuality(rgb,width,height,channels=3){

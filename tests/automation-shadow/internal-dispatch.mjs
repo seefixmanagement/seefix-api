@@ -73,7 +73,15 @@ try{
  const waiting=await send("POST","/execute",blocked,machine);
  assert.equal(waiting.status,200,JSON.stringify(waiting.body));
  assert.equal(waiting.body.status,"WAITING_DEPENDENCY");assert.equal((await state()).Status,"PENDING_ASSIGNMENT");
+ // An explicit unverified report cannot trigger auto dispatch, even with verified readiness.
+ const {REVIEW_MARKER}=await import("../../src/services/image-quality.js");
+ await query('ALTER TABLE dbo."Reports" ADD COLUMN IF NOT EXISTS "Notes" text');
+ await query('UPDATE dbo."Reports" SET "Notes"=$2 WHERE "Id"=(SELECT "ReportId" FROM dbo."WorkOrders" WHERE "Id"=$1)',[wo,REVIEW_MARKER]);
  await query('UPDATE dbo."DispatchReadiness" SET "MaterialsReady"=true,"VerifiedAt"=clock_timestamp() WHERE "WorkOrderId"=$1',[wo]);
+ const reviewLease=await claim();const unverified=await send("POST","/execute",reviewLease,machine);
+ assert.equal(unverified.status,200,JSON.stringify(unverified.body));assert.equal(unverified.body.status,"HUMAN_REVIEW_REQUIRED");assert.equal((await state()).Status,"PENDING_ASSIGNMENT");
+ await query('UPDATE dbo."Reports" SET "Notes"=NULL WHERE "Id"=(SELECT "ReportId" FROM dbo."WorkOrders" WHERE "Id"=$1)',[wo]);
+ await query('UPDATE dbo."DispatchReadiness" SET "VerifiedAt"=clock_timestamp() WHERE "WorkOrderId"=$1',[wo]);
  const lease=await claim();
  assert.notEqual(lease.jobId,blocked.jobId);
  const result=await send("POST","/execute",lease,machine);assert.equal(result.status,200,JSON.stringify(result.body));assert.equal(result.body.executed,true);
