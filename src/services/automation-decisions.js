@@ -70,11 +70,59 @@ async function knownDuplicate(c,r){
  UNION ALL SELECT 1 FROM dbo."Reports" t WHERE t."Id"<>$1 AND t."LocationId"=$2 AND t."AiCategory"=$3 AND t."Status" NOT IN ('RESOLVED','CANCELLED','NO_ACTION','DUPLICATE') LIMIT 1`,[r.Id,r.LocationId,r.AiCategory]);
  return match.rowCount>0;
 }
+// Narrow, deterministic routine POC route. Category configuration is the
+// local capability authority; an image model never authorizes hazardous work.
+const routineCategories=new Set(["Building Fixtures and Equipment","Sanitation and Environmental"]);
+const unsafeFinding=/\b(?:electri\w*|wiring|wire|socket|fire|smoke|gas|chemical|biohazard|sewage|mold|mould|asbestos|flood\w*|structur\w*|unstable|collapse|broken glass|sharp|ceiling|roof|ladder|height|heavy|powered|motor|machinery|exit|blocked|crack\w*|leak\w*)\b/i;
+function routineFinding(a,category){
+ const findings=a?.defect_findings;
+ if(!Array.isArray(findings)||!findings.length)return false;
+ return findings.every(f=>{
+  if(!text(f?.component)||!text(f?.condition)||!f.risk_flags||!["immediate_danger","electrical_exposure","fire_or_smoke_indicator","structural_instability_indicator","active_flooding","blocked_access_or_exit","public_access_exposure"].every(k=>f.risk_flags[k]===false))return false;
+  const detail=f.component+" "+f.condition;
+  if(unsafeFinding.test(detail))return false;
+  return category==="Sanitation and Environmental"
+    ? /\b(?:floor|desk|table|surface|bin|basket)\b/i.test(f.component)&&/\b(?:dust\w*|dirt\w*|litter|trash|rubbish|full|stain\w*)\b/i.test(f.condition)
+    : /\b(?:desk|table|cabinet|drawer|cupboard)\b/i.test(f.component)&&/\b(?:handle|knob|screw|fastener)\b/i.test(detail)&&/\b(?:loose|missing)\b/i.test(f.condition);
+ });
+}
+export async function routineRoutingDecision(c,r,m,{lock=false}={}){
+ const facts={assessmentComplete:true,facilityIssue:r.ScopeDecision==="Facility Issue",requestReady:m?.Status==="DRAFT",safetyReviewRequired:true};
+ const fallback=reason=>({...review(reason),sourceRevision:r.SourceRevision,facts,planning:{routeCandidate:null,nextAction:"HUMAN_REVIEW",blockingReasons:[reason],executionAuthorized:false}});
+ if(!routineCategories.has(r.AiCategory)||!facts.facilityIssue||!facts.requestReady||!lowRisk(r)||r.AiAnalysisCertainty!=="High"||hasReviewMarker(r.Notes))return fallback("Only a high-certainty routine facility draft without safety or evidence review is eligible.");
+ const a=r.AssessmentJson?.assessment,v=a?.risk_verification;
+ if(v?.status!=="evidence_normalized"||v.partial_evidence!==false||v.scope_conflict_corrected!==false||!Array.isArray(v.unsupported_claims)||v.unsupported_claims.length||!routineFinding(a,r.AiCategory))return fallback("Concrete supported routine finding required; unknown or hazardous work needs review.");
+ const category=(await c.query(`SELECT * FROM dbo."DamageCategories" WHERE "Name"=$1 AND "IsActive" ${lock?"FOR SHARE":""}`,[r.AiCategory])).rows[0];
+ if(!category||category.RequiresMaintenanceReview!==false||!text(category.DefaultRequiredService)||!text(category.DefaultRequiredCapability)||m.EffectiveCategory!==r.AiCategory||!["Low","Medium"].includes(m.EffectiveUrgency)||!text(m.ScopeOfWork,10000))return fallback("Active routine category configuration and matching low-risk draft required.");
+ const location=(await c.query(`SELECT CASE WHEN $1::uuid IS NOT NULL THEN EXISTS(SELECT 1 FROM dbo."FacilityLocations" l JOIN dbo."Buildings" b ON b."Id"=l."BuildingId" AND b."IsActive" WHERE l."Id"=$1 AND l."IsActive") ELSE (SELECT count(*)=1 FROM dbo."Buildings" WHERE "Name"=$2 AND "IsActive") END AS known`,[r.LocationId??null,r.Building??null])).rows[0];
+ if(location?.known!==true)return fallback("Registered active building or location required.");
+ if(await knownDuplicate(c,r))return fallback("Possible active duplicate needs review.");
+ if((await c.query(`SELECT 1 FROM dbo."RoutingEvidence" WHERE "ReportId"=$1 AND "Kind" IN ('DUPLICATE_VERIFIED','NO_ACTION_VERIFIED') AND "ExpiresAt">now() LIMIT 1`,[r.Id])).rowCount)return fallback("Independent incident disposition needs human review.");
+ const images=(await c.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE EXISTS(SELECT 1 FROM dbo."ImageAuthenticityChecks" k WHERE k."EntityId"=$1 AND k."Purpose"='report-image' AND k."AssetId"=i."CloudinaryAssetId" AND k."PublicId"=i."PublicId" AND k."AssetVersion"=i."Version" AND k."Status" IN ('SUSPECTED_SYNTHETIC','INCONCLUSIVE')))::int AS suspicious FROM dbo."ReportImages" i WHERE i."ReportId"=$1`,[r.Id])).rows[0];
+ if(!images?.total||images.suspicious>0)return fallback("Missing original image or suspicious/inconclusive screening requires review.");
+ const requirements=(await c.query(`SELECT c."SkillId",c."IsLeadSkill",c."IsRequired",c."MinimumProficiencyLevel",s."IsActive" AS "SkillActive" FROM dbo."CategorySkillRequirements" c LEFT JOIN dbo."Skills" s ON s."Id"=c."SkillId" WHERE c."CategoryId"=$1 AND (c."IsRequired" OR c."IsLeadSkill")`,[category.Id])).rows;
+ const skills=(await c.query(`SELECT "SkillId","IsLeadSkill","IsRequired","MinimumProficiencyLevel" FROM dbo."MaintenanceRequestSkills" WHERE "MaintenanceRequestId"=$1`,[m.Id])).rows;
+ if(!requirements.some(s=>s.IsLeadSkill===true)||requirements.some(s=>s.SkillActive!==true||!Number.isInteger(Number(s.MinimumProficiencyLevel))||Number(s.MinimumProficiencyLevel)<1||Number(s.MinimumProficiencyLevel)>5||!skills.some(k=>k.SkillId===s.SkillId&&Number(k.MinimumProficiencyLevel)>=Number(s.MinimumProficiencyLevel)&&(!s.IsRequired||k.IsRequired===true)&&(!s.IsLeadSkill||k.IsLeadSkill===true))))return fallback("Current active category skill mappings must be present in the draft.");
+ const hours=Number(m.EstimatedLaborHoursMax),crewMin=Number(m.EstimatedManpowerMin),crewMax=Number(m.EstimatedManpowerMax);
+ if(crewMin!==1||crewMax!==1||!Number.isFinite(hours)||hours<=0||hours>24)return fallback("Routine POC requires a supported one-person bounded labor estimate.");
+ const now=Date.now(),target=Date.parse(m.TargetStartAt),start=Number.isFinite(target)&&target>now+60000?target:now+300000;
+ const deadline=Date.parse(m.DesiredCompletionAt);
+ if(Number.isFinite(deadline)&&deadline<start+hours*3600000)return fallback("Draft deadline cannot accommodate the planned work.");
+ // Bound the authorized action to the supported simple task, rather than
+ // dispatching arbitrary model-generated instructions. Existing draft/history
+ // is retained in the review revision; no independent field inspection claimed.
+ const scope=r.AiCategory==="Sanitation and Environmental"?"Clean ordinary non-hazardous surface dirt or collect ordinary litter in the reported area. Stop and request review if any hazard, contaminated material or unexpected damage is present.":"Inspect the reported loose or missing non-load-bearing furniture handle/knob/fastener and adjust or replace only that small fitting if safe. Stop and request review for instability, structural damage or unexpected hazards.";
+ Object.assign(facts,{safetyReviewRequired:false,knownLocation:true,categoryEligible:true,requestReady:true,authenticityAdvisory:true,internalCapabilityVerified:true});
+ return {action:"INTERNAL",reason:"Configured routine category and supported bounded work.",ruleIds:["S06_ROUTINE_INTERNAL"],facts,sourceRevision:r.SourceRevision,simpleRoutine:true,body:{decision:"INTERNAL",decisionReason:"S06 routine category; bounded task and existing skill mapping.",scopeOfWork:scope,requiredService:category.DefaultRequiredService,requiredCapability:category.DefaultRequiredCapability,targetStartAt:new Date(start).toISOString(),notes:"Automatic routine maintenance; stop if site conditions differ."},planning:{routeCandidate:"INTERNAL",nextAction:"ASSESS_WORKER_ELIGIBILITY",blockingReasons:[],executionAuthorized:false}};
+}
 export async function routingDecision(c,id,{lock=false,detectorVersion=DEEPAI_SCREENING_VERSION}={}){
  const r=await reportSource(c,id,lock);
  if(!r||r.Status!=="PENDING_REVIEW"||r.AgentStatus!=="COMPLETED")return review("Report is no longer awaiting assessed routing.");
  if(hasReviewMarker(r.Notes))return {...review("Explicit unverified evidence request: independent human review only."),sourceRevision:r.SourceRevision};
- const e=await currentRoutingEvidence(c,r),m=await draftFor(c,id,lock);
+ const m=await draftFor(c,id,lock);
+ if(routineCategories.has(r.AiCategory))return routineRoutingDecision(c,r,m,{lock});
+ // Legacy non-routine policy compatibility until S08; no new activation here.
+ const e=await currentRoutingEvidence(c,r);
  const matrix=await activePolicy(c);
  if(isTestApproval(matrix?.ApprovalReference)&&!isTestReport(await testReportIdentity(c,id)))return {...review("Regression-only matrix does not apply to ordinary reports."),sourceRevision:r.SourceRevision};
  const authentic=allPassed(await evidenceCount(c,"report-image",id,detectorVersion));
@@ -221,11 +269,16 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=DEE
  if(routing){
   const reviewed=await reviewReportInTransaction(c,{id:job.EntityId,actorId,body:proposal.body});
   if(reviewed.replay)throw new ApiError(409,"Report already reviewed.","AUTOMATION_STALE_REPORT");
-  if(proposal.action==="INTERNAL")result=await createInternalWorkOrderInTransaction(c,reviewed.maintenanceReview.Id,actorId);
+  if(proposal.action==="INTERNAL"){
+   result=await createInternalWorkOrderInTransaction(c,reviewed.maintenanceReview.Id,actorId);
+   if(proposal.simpleRoutine&&result.created){
+    result.workOrder=(await c.query('UPDATE dbo."WorkOrders" SET "PlannedCrewSize"=1,"UpdatedAt"=clock_timestamp() WHERE "Id"=$1 AND "Status"=\'PENDING_ASSIGNMENT\' RETURNING *',[result.workOrder.Id])).rows[0];
+   }
+  }
   else if(proposal.action==="PROCUREMENT")result=await createProcurementHandoffInTransaction(c,reviewed.maintenanceRequestId,actorId);
   else result={review:reviewed.maintenanceReview};
  }else if(proposal.action==="COMPLETE")result=await completeWorkOrderInTransaction(c,{id:job.EntityId,actorId,automated:true});
  else result=await reworkWorkOrderInTransaction(c,{id:job.EntityId,actorId,reason:"Approved completion policy: submitted evidence shows defect remains.",automated:true});
- await audit(c,actorId,"AUTOMATION_"+job.TaskType+"_"+proposal.action,routing?"REPORT":"WORK_ORDER",job.EntityId,{jobId:String(job.Id),revision:job.RevisionKey,sourceRevision:proposal.sourceRevision,policyVersion:POLICY.version,ruleIds:proposal.ruleIds,approvalReference:control.ApprovalReference,facts:proposal.facts,signoffId:proposal.signoff?.InspectorUserId??null},true);
- return {status:"COMPLETED",reason:"Approved policy executed "+proposal.action+".",executed:true,action:proposal.action,result};
+ await audit(c,actorId,"AUTOMATION_"+job.TaskType+"_"+proposal.action,routing?"REPORT":"WORK_ORDER",job.EntityId,{jobId:String(job.Id),revision:job.RevisionKey,sourceRevision:proposal.sourceRevision,policyVersion:proposal.simpleRoutine?"S06_ROUTINE_POC":POLICY.version,ruleIds:proposal.ruleIds,approvalReference:control.ApprovalReference,facts:proposal.facts,signoffId:proposal.signoff?.InspectorUserId??null},true);
+ return {status:"COMPLETED",reason:(proposal.simpleRoutine?"Routine category executed ":"Approved policy executed ")+proposal.action+".",executed:true,action:proposal.action,result};
 }

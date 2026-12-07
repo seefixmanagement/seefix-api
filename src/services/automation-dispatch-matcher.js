@@ -44,6 +44,10 @@ export function recommendDispatch({order,requirements=[],workers=[],readiness,ex
   let attempts=0, exhausted=false;
   const leadRequirements=required.filter(r=>r.IsLeadSkill===true);
   if (!leadRequirements.length) return review("No explicit lead skill requirement.");
+  if(crew===1){
+    const lead=eligible.find(w=>required.every(r=>covers(w,r)));
+    return lead?{action:"RECOMMEND_INTERNAL",leadUserId:lead.Id,crewUserIds:[lead.Id],department:readiness.RequiredDepartment||null,plannedStartAt:new Date(start).toISOString(),plannedEndAt:new Date(end).toISOString(),reason:"Least-loaded eligible single worker covers all required skills; capacity is not reserved.",executionAllowed:false}:wait("No available worker covers all required skills.");
+  }
   for (const lead of eligible.filter(w=>leadRequirements.every(r=>covers(w,r)))) {
     const rest=eligible.filter(w=>w.Id!==lead.Id);
     function search(selected,index) {
