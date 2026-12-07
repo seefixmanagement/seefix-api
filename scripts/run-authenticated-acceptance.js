@@ -3,7 +3,7 @@ import {writeFile} from "node:fs/promises";
 const origin="https://seefix-api.vercel.app";
 const password=process.env.SEEFIX_REGRESSION_PASSWORD;
 if(!password){console.error("Missing SEEFIX_REGRESSION_PASSWORD repository secret.");process.exit(1);}
-const accounts=[["admin.test","ADMIN"],["maintenance.staff","MAINTENANCE_STAFF"],["maintenance.supervisor","MAINTENANCE_SUPERVISOR"],["procurement","PROCUREMENT"],["worker","WORKER"]];
+const accounts=[["admin.test","ADMIN"],["maintenance.staff","MAINTENANCE_STAFF"],["maintenance.supervisor","MAINTENANCE_SUPERVISOR"],["procurement","PROCUREMENT"],["worker","WORKER"],["reporter","REPORTER"]];
 const checks=[],tokens=new Map();
 const check=(name,ok,http)=>{checks.push({name,status:ok?"PASS":"FAIL",...(http===undefined?{}:{http})});return ok;};
 async function request(path,token,body){
@@ -17,7 +17,9 @@ check("API/database/Rust/Ollama health",health.http===200&&health.data?.status==
 const anon=await request("/api/automation/workflow/control");
 check("Anonymous workflow denied",anon.http===401,anon.http);
 for(const [name,role] of accounts){
- const login=await request("/api/auth/login",null,{email:name+"@seefix.local",password});
+ const credential=role==="REPORTER"?process.env.SEEFIX_REGRESSION_REPORTER_PASSWORD:password;
+ if(!credential){check(role+" configured credential",false);continue;}
+ const login=await request("/api/auth/login",null,{email:name+"@seefix.local",password:credential});
  const token=login.data?.accessToken;
  if(!check(role+" login",login.http===200&&login.data?.user?.role===role&&typeof token==="string",login.http))continue;
  const me=await request("/api/auth/me",token);
@@ -35,7 +37,7 @@ for(const [role,token] of tokens){
   check(role+" machine execution configured",control.data?.machineExecutionAvailable===true);
  }
  const orders=await request("/api/work-orders",token);
- check(role+" work order list authorization",role==="PROCUREMENT"?orders.http===403:orders.http===200&&Array.isArray(orders.data?.items),orders.http);
+ check(role+" work order list authorization",["PROCUREMENT","REPORTER"].includes(role)?orders.http===403:orders.http===200&&Array.isArray(orders.data?.items),orders.http);
 }
 const admin=tokens.get("ADMIN");
 if(admin){
@@ -51,12 +53,16 @@ if(admin){
   if(!check(orderNo+" completion assessment and images",detail.http===200&&w?.Status==="COMPLETED"&&w.CompletionAgentStatus==="COMPLETED"&&detail.data?.images?.length>0,detail.http))continue;
   const report=await request("/api/reports/"+w.ReportId,admin);
   check(reportNo+" persisted report and review",report.http===200&&report.data?.report?.ReportNo===reportNo&&report.data.report.Status==="RESOLVED"&&report.data.report.AgentStatus==="COMPLETED"&&report.data?.images?.length>0&&!!report.data?.maintenanceReview,report.http);
+  if(tokens.has("REPORTER")){
+   const own=await request("/api/reports/"+w.ReportId,tokens.get("REPORTER"));
+   check(reportNo+" reporter sees own resolved report",own.http===200&&own.data?.report?.ReportNo===reportNo&&own.data.report.Status==="RESOLVED",own.http);
+  }
   const routing=await request("/api/automation/decisions/reports/"+w.ReportId,admin);
   check(reportNo+" terminal routing defers to review",routing.http===200&&routing.data?.proposal?.action==="HUMAN_REVIEW",routing.http);
   const completion=await request("/api/automation/decisions/work-orders/"+row.id,admin);
   check(orderNo+" terminal completion defers to review",completion.http===200&&completion.data?.proposal?.action==="HUMAN_REVIEW",completion.http);
  }
 }else check("Administrator required for historical test records",false);
-const report={scope:"AUTHENTICATED_LIVE_TEST_ACCOUNT_READ_ONLY",checks,passed:checks.filter(x=>x.status==="PASS").length,failed:checks.filter(x=>x.status==="FAIL").length,reporterLoginTested:false,autonomousLifecycleVerified:false,globalActivationAuthorized:false,limitations:["Login updates last-login timestamps and rate-limit counters only; no business mutations requested.","Existing terminal test records, not new autonomous workflow execution.","Reporter password not supplied; no reporter password reset."]};
+const report={scope:"AUTHENTICATED_LIVE_TEST_ACCOUNT_READ_ONLY",checks,passed:checks.filter(x=>x.status==="PASS").length,failed:checks.filter(x=>x.status==="FAIL").length,reporterLoginTested:tokens.has("REPORTER"),autonomousLifecycleVerified:false,globalActivationAuthorized:false,limitations:["Login updates last-login timestamps and rate-limit counters only; no business mutations requested.","Existing terminal test records, not new autonomous workflow execution.","No reporter password reset."]};
 await writeFile("live-test-account-results.json",JSON.stringify(report,null,2));
 console.log(JSON.stringify(report,null,2));if(report.failed)process.exitCode=1;

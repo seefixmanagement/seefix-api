@@ -25,4 +25,5 @@ jobs:
       - name: Authenticated test-account acceptance (no business writes)
         env:
           SEEFIX_REGRESSION_PASSWORD: ${{ secrets.SEEFIX_REGRESSION_PASSWORD }}
+          SEEFIX_REGRESSION_REPORTER_PASSWORD: ${{ secrets.SEEFIX_REGRESSION_REPORTER_PASSWORD }}
         run: node scripts/run-authenticated-acceptance.js
