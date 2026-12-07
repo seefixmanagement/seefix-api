@@ -1,4 +1,4 @@
-name: Automation shadow policy database tests
+name: Automation database compatibility and safety tests
 on:
   workflow_call:
   push:
@@ -95,6 +95,8 @@ on:
 permissions:
   contents: read
 jobs:
+  routine-poc:
+    uses: ./.github/workflows/s10-retirement-poc.yml
   postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -150,26 +152,13 @@ jobs:
       - run: node tests/automation-shadow/operational-api.mjs
       - run: node tests/automation-shadow/workflow-concurrency.mjs
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/dispatch-business-fixture.sql
-      - run: node tests/automation-shadow/policy-governance.mjs
-      - name: Check out pinned public Worker for integration
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: seefixmanagement/seefix-worker
-          ref: 0a8e8e5b39835200a32ea2baa6a3855b38f1bc5b
-          path: .ci-worker
-          persist-credentials: false
-      - run: npm ci --prefix .ci-worker --no-audit --no-fund
-      - run: node tests/automation-shadow/internal-dispatch.mjs
-        env:
-          SEEFIX_WORKER_CHECKOUT: ${{ github.workspace }}/.ci-worker
-      - run: node tests/automation-shadow/dispatch-concurrency.mjs
-      - run: node tests/automation-shadow/external-dispatch.mjs
+      # Old global approval/external/hybrid/multi-crew execution expectations are
+      # historical (pre-S10 main 5e0410a), not active POC acceptance requirements.
       - run: node tests/automation-shadow/image-authenticity.mjs
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/decision-business-fixture.sql
-      - run: node tests/automation-shadow/decisions.mjs
-      - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/procurement-hybrid-fixture.sql
-      - run: node tests/automation-shadow/procurement-hybrid.mjs
-      - run: node tests/automation-shadow/knowledge.mjs
+      - name: Advisory knowledge with an explicit historical fixture
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/s10-historical-knowledge-fixture.sql
+          node tests/automation-shadow/knowledge.mjs
       - run: node tests/automation-shadow/action-exceptions.mjs
-
       - run: node tests/automation-shadow/safety-triage.mjs

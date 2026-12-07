@@ -2,7 +2,7 @@ import { Router } from "express";
 import { query,withTransaction } from "../database.js";
 import { ApiError } from "../errors.js";
 import { requireAuth,requireRoles } from "../middleware/auth.js";
-import { decisionSchemaReady,routingDecision,completionDecision,recordRoutingEvidence,createCompletionPolicy,revokeCompletionPolicy,recordCompletionSignoff } from "../services/automation-decisions.js";
+import { decisionSchemaReady,routingDecision,completionDecision,recordRoutingEvidence,revokeCompletionPolicy,recordCompletionSignoff } from "../services/automation-decisions.js";
 const router=Router();
 router.use(requireAuth,requireRoles("ADMIN","MAINTENANCE_SUPERVISOR","MAINTENANCE_STAFF"));
 const supervisor=requireRoles("ADMIN","MAINTENANCE_SUPERVISOR");
@@ -29,10 +29,7 @@ router.get("/completion-policies",supervisor,async(_req,res,next)=>{try{
  const items=(await query(`SELECT p.*,c."DefectCode",c."RequiredService" FROM dbo."CompletionPolicies" p JOIN dbo."CapabilityPolicies" c ON c."Id"=p."CapabilityPolicyId" ORDER BY p."Id" DESC LIMIT 300`)).rows;
  res.set("Cache-Control","no-store");res.json({items});
 }catch(e){next(e);}});
-router.post("/completion-policies",supervisor,async(req,res,next)=>{try{
- const policy=await withTransaction(req.user.id,async c=>{await requireSchema(c);return createCompletionPolicy(c,req.user.id,req.body??{});});
- res.status(201).json({policy});
-}catch(e){next(e);}});
+router.post("/completion-policies",supervisor,(_req,_res,next)=>next(new ApiError(410,"Legacy completion policy authoring is retired. Completion remains under human review.","AUTOMATION_POLICY_RETIRED")));
 router.delete("/completion-policies/:id",supervisor,async(req,res,next)=>{try{
  const policy=await withTransaction(req.user.id,async c=>{await requireSchema(c);return revokeCompletionPolicy(c,req.user.id,req.params.id);});
  res.json({policy});

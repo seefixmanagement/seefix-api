@@ -1,24 +1,7 @@
 import { query } from "../database.js";
 import { notifyRole } from "./notifications.js";
 import { ApiError } from "../errors.js";
-import { POLICY } from "./automation-policy.js";
-import { planningReason } from "./automation-routing-planning.js";
-import { routingDecision,completionDecision,decisionSchemaReady } from "./automation-decisions.js";
-import { dispatchPreview } from "./automation-dispatch-preview.js";
-export async function operationalSchemaReady(c){return (await c.query(`SELECT to_regclass('dbo."AutomationJobAdvice"') IS NOT NULL AS ready`)).rows[0]?.ready===true;}
-export async function recordAdvice(c,job,mode,proposal){
- await c.query(`INSERT INTO dbo."AutomationJobAdvice" ("JobId","Mode","Action","Reason","PolicyVersion","RuleIds") VALUES ($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT("JobId") DO NOTHING`,[job.Id,mode,proposal.action,String(planningReason(proposal)).slice(0,1000),POLICY.version,JSON.stringify(proposal.ruleIds??[])]);
-}
-export async function adviseJob(c,job,mode){
- const candidate=(await c.query('SELECT 1 FROM dbo."AutomationWorkflowCandidates" WHERE task=$1 AND entity=$2 AND revision=$3',[job.TaskType,job.EntityId,job.RevisionKey])).rows[0];
- if(!candidate)return {status:"SUPERSEDED",reason:"Source revision superseded; no action."};
- let p;
- if(job.TaskType==="ROUTING")p=await routingDecision(c,job.EntityId);
- else if(job.TaskType==="COMPLETION")p=await completionDecision(c,job.EntityId);
- else p=await dispatchPreview(c,job.EntityId);
- await recordAdvice(c,job,mode,p);
- return {status:p.action==="WAIT_DEPENDENCY"?"WAITING_DEPENDENCY":"HUMAN_REVIEW_REQUIRED",reason:mode+" recommendation "+p.action+": "+planningReason(p)};
-}
+export async function operationalSchemaReady(c){return (await c.query(`SELECT to_regclass('dbo."SafetyEscalations"') IS NOT NULL AND to_regclass('dbo."AutomationWorkerHeartbeats"') IS NOT NULL AND to_regclass('dbo."ImageEvidenceReviews"') IS NOT NULL AS ready`)).rows[0]?.ready===true;}
 // Independent lightweight alert path; never modifies report priority or authorizes work.
 // Text matches are explicitly unverified reporter-reported concerns, not model findings.
 export async function runSafetyOnce(c){

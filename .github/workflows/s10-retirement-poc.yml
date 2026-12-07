@@ -1,5 +1,6 @@
 name: SEEFIX S10 retired dependencies POC
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [main]

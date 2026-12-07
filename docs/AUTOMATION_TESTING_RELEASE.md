@@ -1,3 +1,9 @@
+# Simplified V3 test and release scope
+
+**Current POC setup:** follow [the locked architecture](SIMPLIFIED_V3_ARCHITECTURE_AUDIT.md) and [S10 cleanup](S10_DEPENDENCY_CLEANUP.md). The original enterprise acceptance instructions below are retained as historical/scoped test reference, not ordinary setup prerequisites. Use one simple automatic/manual control and one routine test case; no mandatory policy-matrix activation, external/hybrid dispatch, or enterprise certification. The existing scoped demo grant remains isolated. Production remains manual/off until S11/S12.
+
+---
+
 # Automation test-release scope and outstanding gates (2026-12-06)
 
 ## Scope
