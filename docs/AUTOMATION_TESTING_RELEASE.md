@@ -212,3 +212,21 @@ Create a reviewed local JSON manifest with runId, confirmDemoOnly:true, confirmR
 Use the existing Mobile Reporter DeepAI upload/query protocol through the API for both report and completion evidence. See IMAGE_DETECTOR_CONTRACT.md. The acceptance runner tests this exact adapter, not an unrelated detector. No global enforcement change or new environment is implied. Set the explicit DeepAI approval switch only after provider access/transfer approval.
 
 Image quality and explicit evidence review now use the DeepAI adapter revision deepai-upload-query-v2-quality. Independent generated pixel fixtures verify dark, blurred/flat and detailed JPEG/PNG/WebP decoding. The eleven uploaded owner samples must be tested locally, never committed as CI fixtures. A review-only report is barred from automatic routing, dispatch and completion; manual independent assessment remains available. Live provider accuracy and live completion acceptance remain distinct from software tests.
+
+### Full live internal lifecycle (single reviewed case)
+
+Run `npm run regression:lifecycle -- --help` for setup guidance. A bare command does not start a regression. Use a private reviewed manifest and a new local output file:
+
+```powershell
+npm.cmd run regression:lifecycle -- --case-file C:\private\lifecycle.json --output C:\private\lifecycle-plan.json
+```
+
+The plan checks local paths and evidence without API calls and intentionally exits nonzero (PLAN_ONLY/BLOCKED). The manifest contains confirmDemoOnly, approvedImageTransfer, approvalReference, reporterEmail, workerEmail, locationId, description, before, after, expectedCompletion (COMPLETED or REWORK_REQUIRED), waitSeconds (30–600), and optional simulateDemoReadiness. Set approval booleans only with actual authorization. Before/after are distinct original image paths relative to the manifest. Dedicated regression identities and reviewed exact scope must match the active demo bootstrap policy. Simulated readiness is optional, isolated and not physical readiness.
+
+For the authorized live test, use a DIFFERENT new output file, securely set SEEFIX_REGRESSION_ADMIN_PASSWORD (or SEEFIX_REGRESSION_PASSWORD) and SEEFIX_DEMO_PASSWORD locally, then:
+
+```powershell
+npm.cmd run regression:lifecycle -- --case-file C:\private\lifecycle.json --output C:\private\lifecycle-result.json --execute-demo --approved-image-transfer
+```
+
+The consolidated `regression:full` config also accepts lifecycleManifest and approveLifecycleExecution:true, in addition to approvedImageTransfer:true and apiEnv. Its separate live-lifecycle stage is disabled by default, requires successful preceding enabled stages, and writes lifecycle.json in the new output folder. If both scoped and lifecycle stages are enabled, use distinct reviewed records and allow sufficient policy lifetime. No global activation, fabricated detector results, physical repair or actual institutional readiness is certified. Retain the run-owned journal when blocked; never blindly rerun partial mutations.

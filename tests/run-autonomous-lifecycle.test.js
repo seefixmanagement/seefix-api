@@ -84,3 +84,13 @@ test("reject unrelated demo account or duplicate evidence before network access"
  await assert.rejects(runLifecycle({...f.opts,after:before}),/Duplicate/);
  assert.equal(f.calls.length,0);
 });
+
+test("lifecycle CLI explains missing arguments and supports help without execution",async()=>{
+ const {spawnSync}=await import("node:child_process");
+ const script=new URL("../scripts/run-autonomous-lifecycle.js",import.meta.url);
+ const {fileURLToPath}=await import("node:url");
+ const help=spawnSync(process.execPath,[fileURLToPath(script),"--help"],{encoding:"utf8"});
+ assert.equal(help.status,0,help.stderr);assert.match(help.stdout,/--case-file PRIVATE.json/);assert.match(help.stdout,/--approved-image-transfer/);
+ const missing=spawnSync(process.execPath,[fileURLToPath(script)],{encoding:"utf8"});
+ assert.equal(missing.status,1);assert.match(missing.stderr,/Missing --case-file or --output/);
+});

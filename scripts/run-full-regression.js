@@ -30,6 +30,7 @@ export function buildPlan(input,folder,out,root){
  node("existing-live","run-live-regression.js",["--case-file",pathOr("liveManifest"),"--output",file("live.json")],have("liveManifest")?["liveManifest"]:[],have("liveManifest")),
  node("report-assessment","run-report-regression.js",["--case-file",pathOr("reportManifest"),"--output",file("reports.json"),"--approved-image-transfer","--cancel-created"],have("reportManifest")?["reportManifest"]:[],have("reportManifest")&&input.approvedImageTransfer===true&&input.approveReportCreationAndCancellation===true,{mutating:true}),
  node("scoped-autonomous","run-scoped-regression.js",["--case-file",pathOr("scopedManifest"),"--output",file("autonomous.json"),"--approve-test-execution"],have("scopedManifest")?["scopedManifest"]:[],have("scopedManifest")&&input.approveScopedExecution===true,{mutating:true}),
+ node("live-lifecycle","run-autonomous-lifecycle.js",["--case-file",pathOr("lifecycleManifest"),"--output",file("lifecycle.json"),"--execute-demo","--approved-image-transfer"],have("lifecycleManifest")?["lifecycleManifest"]:[],have("lifecycleManifest")&&input.approveLifecycleExecution===true&&input.approvedImageTransfer===true,{mutating:true}),
  node("historical","automation-policy-replay.js",[pathOr("historicalManifest"),"--require-agreement"],have("historicalManifest")?["historicalManifest"]:[],have("historicalManifest"),{stdout:file("historical.json")}),
  {name:"ollama",command:"cargo",cwd:pathOr("rustRepo"),args:["run","--release","--locked","--example","assessment_benchmark","--",pathOr("assessmentManifest"),file("ollama.json"),String(input.repeats??3)],inputs:have("rustRepo","assessmentManifest")?[resolve("assessmentManifest"),path.join(resolve("rustRepo"),"Cargo.toml")]:[],enabled:have("rustRepo","assessmentManifest")&&input.controlledBenchmarkSession===true}
  ];
@@ -65,7 +66,7 @@ async function main(){
  for(const s of plan.filter(s=>s.enabled))for(const p of s.inputs)if(!(await fs.stat(p)).isFile())throw Error("Required input missing.");
  await fs.mkdir(out);
  await fs.writeFile(path.join(out,"offline.json"),JSON.stringify(offline,null,2),{flag:"wx"});
- const report={scope:"CONSOLIDATED_DEVELOPMENT_ACCEPTANCE",generatedAt:new Date().toISOString(),offline:{catalogCount:offline.catalog.count,demoCases:offline.demoReplay.count,demoAgreement:offline.demoReplay.agreementRate},steps:[],activationAuthorized:false,fullAutonomousWorkflowVerified:false,limitations:["Demo replay is not historical validation","No synthetic detector verdicts or physical repair/signoff","Live scoped runner requires existing approved test reports and revision-bound readiness; it does not create completion evidence","Actual external/hybrid delivery and concurrent live workloads not certified","CI code and mutation suites must be verified separately"]};
+ const report={scope:"CONSOLIDATED_DEVELOPMENT_ACCEPTANCE",generatedAt:new Date().toISOString(),offline:{catalogCount:offline.catalog.count,demoCases:offline.demoReplay.count,demoAgreement:offline.demoReplay.agreementRate},steps:[],activationAuthorized:false,fullAutonomousWorkflowVerified:false,limitations:["Demo replay is not historical validation","No synthetic detector verdicts or physical repair/signoff","Scoped regression requires existing approved test records; live lifecycle submits reviewed before/after evidence using dedicated accounts and scoped grants","Actual external/hybrid delivery and concurrent live workloads not certified","CI code and mutation suites must be verified separately"]};
  const save=()=>fs.writeFile(path.join(out,"summary.json"),JSON.stringify(report,null,2));
  let earlierFailure=false;
  for(const step of plan){
@@ -78,7 +79,8 @@ async function main(){
   }
   await save();
  }
- report.allRequestedStagesPassed=!earlierFailure&&report.steps.filter(x=>x.status!=="BLOCKED").every(x=>x.status==="PASS");
+ const requested=report.steps.filter((_,i)=>plan[i].enabled);
+ report.allRequestedStagesPassed=requested.length>0&&!earlierFailure&&requested.every(x=>x.status==="PASS");
  report.allStagesPassed=report.steps.every(x=>x.status==="PASS");await save();console.log(JSON.stringify(report,null,2));
  if(!report.allStagesPassed)process.exitCode=1;
 }

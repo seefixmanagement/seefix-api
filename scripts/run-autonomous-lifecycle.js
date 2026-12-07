@@ -182,18 +182,30 @@ export async function runLifecycle({manifest,before,after,adminPassword,demoPass
  }
  return result;
 }
+const usage="Usage: npm run regression:lifecycle -- --case-file PRIVATE.json --output NEW.json [--execute-demo --approved-image-transfer]";
 async function main(){
- const {values}=parseArgs({options:{"case-file":{type:"string"},output:{type:"string"},"execute-demo":{type:"boolean"},"approved-image-transfer":{type:"boolean"}}});
- requireFact(values["case-file"]&&values.output,"One reviewed case file and new output required.");
- const file=await realpath(values["case-file"]),manifest=validateLifecycle(JSON.parse(await readFile(file,"utf8")));
- const before=await loadFiles(manifest.before,path.dirname(file)),after=await loadFiles(manifest.after,path.dirname(file));
- await writeFile(values.output,"",{flag:"wx",mode:0o600});
+ let values;
+ try{({values}=parseArgs({options:{help:{type:"boolean",short:"h"},"case-file":{type:"string"},output:{type:"string"},"execute-demo":{type:"boolean"},"approved-image-transfer":{type:"boolean"}}}));}
+ catch{console.error("Invalid command arguments. "+usage);process.exitCode=1;return;}
+ if(values.help){console.log(usage+"\nWithout both execution flags, validates local evidence only and records PLAN_ONLY; no network requests. Live execution requires reviewed demo policy, dedicated accounts, location, original before/after images and local SEEFIX_REGRESSION_ADMIN_PASSWORD (or SEEFIX_REGRESSION_PASSWORD) plus SEEFIX_DEMO_PASSWORD.");return;}
+ if(!values["case-file"]||!values.output){console.error("Missing --case-file or --output. "+usage);process.exitCode=1;return;}
+ let file,manifest,before,after;
+ try{file=await realpath(values["case-file"]);manifest=JSON.parse(await readFile(file,"utf8"));}
+ catch{console.error("Case manifest could not be read or parsed as JSON. No network requests made.");process.exitCode=1;return;}
+ try{validateLifecycle(manifest);}
+ catch(e){console.error("Invalid case manifest: "+e.message);process.exitCode=1;return;}
+ try{before=await loadFiles(manifest.before,path.dirname(file));after=await loadFiles(manifest.after,path.dirname(file));requireFact(new Set([...before,...after].map(f=>f.sha256)).size===before.length+after.length,"Duplicate before/after evidence.");}
+ catch{console.error("Evidence preflight failed: use distinct supported images, 1–5 per group, relative to the manifest, each at most 10 MiB. No network requests made.");process.exitCode=1;return;}
+ try{await writeFile(values.output,"",{flag:"wx",mode:0o600});}
+ catch{console.error("Cannot create new output journal. Choose an unused writable file in an existing directory.");process.exitCode=1;return;}
  const save=result=>writeFile(values.output,JSON.stringify(result,null,2),{mode:0o600});
  if(!values["execute-demo"]||!values["approved-image-transfer"]){
-  await save({scope:"PLAN_ONLY",status:"BLOCKED",reason:"Explicit live execution and transfer flags absent.",beforeCount:before.length,afterCount:after.length});
+  const plan={scope:"PLAN_ONLY",status:"BLOCKED",reason:"Explicit live execution and transfer flags absent.",beforeCount:before.length,afterCount:after.length};await save(plan);console.log(JSON.stringify(plan,null,2));
   process.exitCode=1;return;
  }
- const result=await runLifecycle({manifest,before,after,approved:true,adminPassword:process.env.SEEFIX_REGRESSION_ADMIN_PASSWORD||process.env.SEEFIX_REGRESSION_PASSWORD,demoPassword:process.env.SEEFIX_DEMO_PASSWORD,save});
+ const adminPassword=process.env.SEEFIX_REGRESSION_ADMIN_PASSWORD||process.env.SEEFIX_REGRESSION_PASSWORD,demoPassword=process.env.SEEFIX_DEMO_PASSWORD;
+ if(!adminPassword||!demoPassword){const blocked={scope:"LIVE_SCOPED_AUTONOMOUS_LIFECYCLE",status:"BLOCKED",blocker:"Missing local test credentials: SEEFIX_REGRESSION_ADMIN_PASSWORD (or SEEFIX_REGRESSION_PASSWORD) and SEEFIX_DEMO_PASSWORD.",globalActivationAuthorized:false,scopedLifecycleVerified:false};await save(blocked);console.error(blocked.blocker);process.exitCode=1;return;}
+ const result=await runLifecycle({manifest,before,after,approved:true,adminPassword,demoPassword,save});
  console.log(JSON.stringify(result,null,2));if(result.status!=="PASS")process.exitCode=1;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(()=>{console.error("Lifecycle stopped before or during setup. Check the journal; no automatic approval or global activation.");process.exitCode=1;});
