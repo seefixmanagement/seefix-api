@@ -54,7 +54,7 @@ export async function runLifecycle({manifest,before,after,adminPassword,demoPass
  }
  const hashes=[...before,...after].map(f=>f.sha256);
  requireFact(new Set(hashes).size===hashes.length,"Duplicate before/after evidence is not eligible.");
- const result={scope:"LIVE_SCOPED_AUTONOMOUS_LIFECYCLE",status:"BLOCKED",globalActivationAuthorized:false,fullAutonomousWorkflowVerified:false,checks:[],stages:[],limitations:["Existing reviewed demo policy and actual authoritative server screening required.","If explicitly requested, test-only readiness is simulated and labeled; it is not physical readiness. No detector verdict or technical sign-off is supplied.","Worker start and completion submission represent demonstration actions only. No physical repair is claimed."]};
+ const result={scope:"LIVE_SCOPED_AUTONOMOUS_LIFECYCLE",status:"BLOCKED",globalActivationAuthorized:false,fullAutonomousWorkflowVerified:false,scopedLifecycleVerified:false,checks:[],stages:[],limitations:["Existing reviewed demo policy and actual authoritative server screening required.","If explicitly requested, test-only readiness is simulated and labeled; it is not physical readiness. No detector verdict or technical sign-off is supplied.","Worker start and completion submission represent demonstration actions only. No physical repair is claimed."]};
  const check=async(name,ok,detail)=>{result.checks.push({name,status:ok?"PASS":"BLOCKED",...(detail?{detail}:{})});await save(result);requireFact(ok,name);};
  async function request(endpoint,{token,method="GET",body,timeout=15000}={}){
   const res=await fetcher(origin+endpoint,{method,headers:{Accept:"application/json",...(token?{Authorization:"Bearer "+token}:{}),...(body===undefined?{}:{"Content-Type":"application/json"})},body:body===undefined?undefined:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(timeout)});
@@ -172,7 +172,7 @@ export async function runLifecycle({manifest,before,after,adminPassword,demoPass
    await check("Reporter resolution notification persisted",notices.status===200&&notices.body?.items?.some(n=>n.entityId===reportId&&n.type==="REPORT_RESOLVED"));
   }
   await check("All grants cleared; global SHADOW unchanged",await shadow());
-  result.status="PASS";result.fullAutonomousWorkflowVerified=true;
+  result.status="PASS";result.scopedLifecycleVerified=true;
  }catch(e){
   // Preserve run identities for review; never cancel or approve a partly
   // executed lifecycle, never retry an ambiguous mutation automatically.
