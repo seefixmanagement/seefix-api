@@ -15,6 +15,39 @@ export function summarizeControl(control){
  const testGrantActive=control.TestExecution!=null;
  return {mode:control.Mode,enabledPaths,autonomousOff:control.Mode!=="AUTONOMOUS"&&enabledPaths.length===0&&!testGrantActive,...(testGrantActive?{testGrantActive:true}:{})};
 }
+// Called inside the read-only inventory transaction. Aggregates only; no images,
+ // identities, free-text descriptions, approval or independently validated labels.
+export async function collectObservedEvidence(c){
+ const rows=async(sql)=> (await c.query(sql)).rows;
+ const setup=(await rows(`SELECT
+  (SELECT count(*)::int FROM dbo."Buildings" WHERE "IsActive") AS "activeBuildings",
+  (SELECT count(*)::int FROM dbo."FacilityLocations" WHERE "IsActive") AS "activeLocations",
+  (SELECT count(*)::int FROM dbo."Skills" WHERE "IsActive") AS "activeSkills",
+  (SELECT count(*)::int FROM dbo."DamageCategories" c WHERE c."IsActive" AND NOT EXISTS(
+    SELECT 1 FROM dbo."CategorySkillRequirements" r JOIN dbo."Skills" s ON s."Id"=r."SkillId" AND s."IsActive" WHERE r."CategoryId"=c."Id" AND r."IsLeadSkill")) AS "categoriesMissingActiveLeadSkill",
+  (SELECT count(*)::int FROM dbo."ImageAuthenticityChecks") AS "storedImageChecks",
+  (SELECT count(*)::int FROM dbo."AutomationHistoricalKnowledge" WHERE "RevokedAt" IS NULL) AS "unrevokedHistoricalReferences"`))[0];
+ const reportLatency=await rows(`WITH sample AS (
+ SELECT r."AiProcessingTimeMs" AS ms,r."AiPromptVersion" AS revision,
+ (SELECT count(*) FROM dbo."ReportImages" i WHERE i."ReportId"=r."Id") AS images
+ FROM dbo."Reports" r WHERE r."AgentStatus"='COMPLETED' AND r."AiProcessingTimeMs">0)
+ SELECT revision,CASE WHEN images=1 THEN 'single' WHEN images>1 THEN 'multi' ELSE 'none' END AS "imageGroup",
+ count(*)::int AS n,round(percentile_cont(.5) WITHIN GROUP(ORDER BY ms)::numeric)::bigint AS "p50Ms",
+ round(percentile_cont(.95) WITHIN GROUP(ORDER BY ms)::numeric)::bigint AS "p95Ms",max(ms) AS "maxMs"
+ FROM sample GROUP BY 1,2 ORDER BY 1,2`);
+ const reviewerAgreement=(await rows(`SELECT count(*)::int AS reviewed,
+ count(*) FILTER(WHERE "FinalCategory" IS NOT NULL AND "AiCategory" IS NOT NULL)::int AS "categoryComparable",
+ count(*) FILTER(WHERE "FinalCategory"="AiCategory")::int AS "categoryMatched",
+ count(*) FILTER(WHERE "FinalUrgency" IS NOT NULL AND "AiRecommendedUrgency" IS NOT NULL)::int AS "urgencyComparable",
+ count(*) FILTER(WHERE "FinalUrgency"="AiRecommendedUrgency")::int AS "urgencyMatched"
+ FROM dbo."Reports" WHERE "AgentStatus"='COMPLETED' AND "ReviewedAt" IS NOT NULL AND "ReviewedBy" IS NOT NULL`))[0];
+ const completedOrders=await rows(`SELECT "RouteType" AS route,"CompletionAgentStatus" AS "agentStatus",count(*)::int AS n,
+ count("CompletionAiProcessingTimeMs")::int AS "timedCount",
+ round(percentile_cont(.5) WITHIN GROUP(ORDER BY "CompletionAiProcessingTimeMs")::numeric)::bigint AS "p50Ms",
+ round(percentile_cont(.95) WITHIN GROUP(ORDER BY "CompletionAiProcessingTimeMs")::numeric)::bigint AS "p95Ms"
+ FROM dbo."WorkOrders" WHERE "Status"='COMPLETED' GROUP BY 1,2 ORDER BY 1,2`);
+ return {setup,reportLatency,reviewerAgreement,completedOrders,independentAccuracyVerified:false,controlledPerformanceVerified:false,autonomousLifecycleVerified:false};
+}
 export async function collectReadiness(c){
  const schema=await inspectAutomation(c);
  if(!schema.baseCompatible||schema.missingAutomation.length||schema.missingFunctions.length||schema.legacyObjects.length)return {schema,inventoryAvailable:false};
@@ -38,8 +71,9 @@ export async function collectReadiness(c){
    round(percentile_cont(0.95) WITHIN GROUP(ORDER BY EXTRACT(EPOCH FROM(s."CreatedAt"-r."CreatedAt"))*1000)::numeric,0)::bigint AS "p95ReportAgeMs"
    FROM dbo."SafetyEscalations" s JOIN dbo."Reports" r ON r."Id"=s."ReportId"
    WHERE s."CreatedAt">now()-interval '7 days' AND s."CreatedAt">=r."CreatedAt" GROUP BY s."Signal" ORDER BY s."Signal"`)).rows;
+  const observedEvidence=await collectObservedEvidence(c);
   await c.query("ROLLBACK");
-  return {schema,inventoryAvailable:true,control,exactCurrentPolicyApproved:!!policy,capabilities,completionPolicies,qualifiedUsers,availableUsers,revisionBoundReadyOrders,lanes,safetyLast7Days:safety,
+  return {schema,inventoryAvailable:true,observedEvidence,control,exactCurrentPolicyApproved:!!policy,capabilities,completionPolicies,qualifiedUsers,availableUsers,revisionBoundReadyOrders,lanes,safetyLast7Days:safety,
    limitations:"Aggregate inventory only; counts do not establish matching worker capacity, real institutional accuracy, delivery, model speed, or release approval."};
  }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}
 }

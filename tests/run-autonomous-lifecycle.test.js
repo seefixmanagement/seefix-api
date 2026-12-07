@@ -8,7 +8,8 @@ const ref="REGRESSION TEST: lifecycle-fixture",email="regression-lifecycle-fixtu
 const manifest={confirmDemoOnly:true,approvedImageTransfer:true,simulateDemoReadiness:true,approvalReference:ref,reporterEmail:email+"reporter@seefix.local",workerEmail:email+"worker@seefix.local",locationId:location,description:"Isolated demonstration only",before:["before.jpg"],after:["after.jpg"],expectedCompletion:"COMPLETED",waitSeconds:30};
 const image=n=>{const bytes=Buffer.from([255,216,255,n]);return {bytes,type:"image/jpeg",sha256:createHash("sha256").update(bytes).digest("hex")};};
 const before=[image(1)],after=[image(2)];
-function fixture({authentic=true,ready=true}={}){
+function fixture({authentic=true,ready=true,buildingOnly=false,registeredBuilding=true}={}){
+ const selected=buildingOnly?{...manifest,locationId:undefined,building:"Fixture Building"}:manifest;
  const calls=[],stages=[],clock=()=>1700000000000;
  const control={Mode:"SHADOW",TestExecution:null,RoutingEnabled:false,InternalDispatchEnabled:false,ExternalDispatchEnabled:false,HybridDispatchEnabled:false,CompletionEnabled:false};
  let description="",w=null,review=null,status="PENDING_REVIEW",upload=0;
@@ -24,13 +25,14 @@ function fixture({authentic=true,ready=true}={}){
   if(path==="/api/automation/workflow/control")return json({control,machineExecutionAvailable:true});
   if(path==="/api/automation/policies")return json({active:{ApprovalReference:ref,ExpiresAt:new Date(clock()+3600000).toISOString()}});
   if(path==="/api/reports/my/active")return json({canSubmit:true,activeReport:null});
+  if(path==="/api/reference/buildings")return json({items:registeredBuilding?[{name:"Fixture Building",isActive:true}]:[]});
   if(path==="/api/uploads/sign")return json({uploadUrl:"https://api.cloudinary.com/v1_1/fixture/image/upload",fields:{signature:"fixture"}});
   if(path==="/v1_1/fixture/image/upload"){assert.equal(token,undefined);return json({public_id:"fixture/"+ ++upload});}
   if(path==="/api/reports"&&method==="POST"){
-   assert.equal(token,"Bearer reporter");assert.equal(body.locationId,location);assert.deepEqual(body.imageDigests,[before[0].sha256]);
+   assert.equal(token,"Bearer reporter");assert.equal(body.locationId,selected.locationId);assert.equal(body.building,selected.building);assert.deepEqual(body.imageDigests,[before[0].sha256]);
    description=body.description;assert.equal(body.clientReportId,client);return json({id:report,reportNo:"RPT-2026-000001",imageCount:1},201);
   }
-  if(path==="/api/reports/"+report)return json({report:{Id:report,ReporterId:reporter,ClientReportId:client,Description:description,ReportNo:"RPT-2026-000001",LocationId:location,AgentStatus:"COMPLETED",Status:status},maintenanceRequest:{Status:"DRAFT"},images:[{}],maintenanceReview:review,workOrder:w});
+  if(path==="/api/reports/"+report)return json({report:{Id:report,ReporterId:reporter,ClientReportId:client,Description:description,ReportNo:"RPT-2026-000001",LocationId:selected.locationId??null,Building:selected.building??null,AgentStatus:"COMPLETED",Status:status},maintenanceRequest:{Status:"DRAFT"},images:[{}],maintenanceReview:review,workOrder:w});
   if(path==="/api/automation/decisions/reports/"+report)return json({proposal:{action:authentic?"INTERNAL":"HUMAN_REVIEW",facts:{authenticityPassed:authentic,safetyReviewRequired:false}}});
   if(path==="/api/work-orders/"+order&&method==="GET")return json({workOrder:w});
   if(path==="/api/automation/operations/work-orders/"+order+"/readiness"){
@@ -58,7 +60,7 @@ function fixture({authentic=true,ready=true}={}){
   else throw Error("Unexpected scoped path");
   const result={allPassed:true,cleanup:"REVOKED_VERIFIED"};await save(result);return result;
  };
- return {calls,stages,opts:{manifest,before,after,adminPassword:"fixture",demoPassword:"fixture",approved:true,fetcher,scoped,clock,newId:()=>client}};
+ return {calls,stages,opts:{manifest:selected,before,after,adminPassword:"fixture",demoPassword:"fixture",approved:true,fetcher,scoped,clock,newId:()=>client}};
 }
 test("one lifecycle uses only scoped agent decisions and worker API actions",async()=>{
  const f=fixture(),v=await runLifecycle(f.opts);
@@ -93,4 +95,14 @@ test("lifecycle CLI explains missing arguments and supports help without executi
  assert.equal(help.status,0,help.stderr);assert.match(help.stdout,/--case-file PRIVATE.json/);assert.match(help.stdout,/--approved-image-transfer/);
  const missing=spawnSync(process.execPath,[fileURLToPath(script)],{encoding:"utf8"});
  assert.equal(missing.status,1);assert.match(missing.stderr,/Missing --case-file or --output/);
+});
+
+test("existing building works without fabricated facility location",async()=>{
+ const f=fixture({buildingOnly:true}),v=await runLifecycle(f.opts);
+ assert.equal(v.status,"PASS",JSON.stringify(v));assert.ok(f.calls.some(c=>c.path==="/api/reference/buildings"));
+});
+test("unknown building stops before image upload or report creation",async()=>{
+ const f=fixture({buildingOnly:true,registeredBuilding:false}),v=await runLifecycle(f.opts);
+ assert.equal(v.status,"BLOCKED");assert.match(v.blocker,/registered building/);assert.ok(!f.calls.some(c=>c.path==="/api/uploads/sign"));
+ assert.throws(()=>validateLifecycle({...manifest,building:"Fixture Building"}));
 });

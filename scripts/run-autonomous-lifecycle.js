@@ -23,7 +23,9 @@ export function validateLifecycle(input){
   const runId=input.approvalReference.slice("REGRESSION TEST: ".length);
   requireFact(/^[a-z0-9-]{8,32}$/.test(runId)&&input.approvalReference==="REGRESSION TEST: "+runId&&input.reporterEmail==="regression-"+runId+"-reporter@seefix.local"&&input.workerEmail==="regression-"+runId+"-worker@seefix.local","Simulated readiness requires matching bootstrap-created demonstration identities.");
  }
- requireFact(uuid(input.locationId)&&typeof input.description==="string"&&input.description.trim()&&input.description.length<=3500,"Known facility location and test description required.");
+ const registered=uuid(input.locationId)&&input.building===undefined&&input.floor===undefined&&input.roomOrArea===undefined;
+ const buildingOnly=input.locationId===undefined&&typeof input.building==="string"&&input.building.trim()===input.building&&input.building.length>0&&input.building.length<=300&&input.floor===undefined&&input.roomOrArea===undefined;
+ requireFact((registered||buildingOnly)&&typeof input.description==="string"&&input.description.trim()&&input.description.length<=3500,"Provide exactly one registered facility location ID or existing building name, and a test description.");
  requireFact(Number.isInteger(input.waitSeconds)&&input.waitSeconds>=30&&input.waitSeconds<=600,"Wait must be 30–600 seconds.");
  for(const field of ["before","after"]){
   const files=input[field];
@@ -121,14 +123,18 @@ export async function runLifecycle({manifest,before,after,adminPassword,demoPass
   await check("Existing reviewed demo approval",policy.status===200&&policy.body?.active?.ApprovalReference===manifest.approvalReference&&Date.parse(policy.body.active.ExpiresAt)>clock()+(manifest.waitSeconds*5+180)*1000);
   const active=await request("/api/reports/my/active",{token:reporter.token});
   await check("Dedicated reporter has no active report",active.status===200&&active.body?.canSubmit===true&&active.body?.activeReport===null);
+  if(manifest.building!==undefined){
+   const buildings=await request("/api/reference/buildings",{token:reporter.token});
+   await check("Existing active registered building",buildings.status===200&&Array.isArray(buildings.body?.items)&&buildings.body.items.filter(b=>b.name===manifest.building&&b.isActive===true).length===1);
+  }
   clientId=newId();marker="REGRESSION TEST "+clientId+" | ";result.clientReportId=clientId;await save(result);
   const payload=await upload(reporter.token,"report-image",before);
   await check("SHADOW retained before report submission",await shadow());
-  const created=await request("/api/reports",{token:reporter.token,method:"POST",timeout:90000,body:{...payload,locationId:manifest.locationId,description:marker+manifest.description,clientReportId:clientId}});
+  const created=await request("/api/reports",{token:reporter.token,method:"POST",timeout:90000,body:{...payload,...(manifest.locationId!==undefined?{locationId:manifest.locationId}:{building:manifest.building}),description:marker+manifest.description,clientReportId:clientId}});
   if(uuid(created.body?.id)){reportId=created.body.id;reportNo=created.body.reportNo;result.reportId=reportId;result.reportNo=reportNo;await save(result);}
   await check("Report submitted through normal reporter API",created.status===201&&uuid(reportId)&&/^RPT-\d{4}-\d{6}$/.test(reportNo)&&created.body.imageCount===before.length);
   const assessed=await poll(own,d=>d.report.AgentStatus==="COMPLETED"&&d.report.Status==="PENDING_REVIEW"&&d.maintenanceRequest?.Status==="DRAFT","Assessment or draft did not finish.");
-  await check("Assessment, draft and exact evidence persisted",assessed.images?.length===before.length&&!assessed.workOrder&&!assessed.maintenanceReview&&assessed.report.LocationId===manifest.locationId);
+  await check("Assessment, draft and exact evidence persisted",assessed.images?.length===before.length&&!assessed.workOrder&&!assessed.maintenanceReview&&(manifest.locationId!==undefined?assessed.report.LocationId===manifest.locationId:assessed.report.LocationId===null&&assessed.report.Building===manifest.building));
   const routing=await request("/api/automation/decisions/reports/"+reportId,{token:admin.token});
   await check("Real authoritative screening and reviewed routine scope",routing.status===200&&routing.body?.proposal?.action==="INTERNAL"&&routing.body.proposal.facts?.authenticityPassed===true&&routing.body.proposal.facts?.safetyReviewRequired===false,{action:routing.body?.proposal?.action??null,reason:routing.body?.proposal?.reason??null});
   await stage("Agent routing and work order creation",["ROUTING"],{route:"INTERNAL",workOrderStatus:"PENDING_ASSIGNMENT"});
@@ -187,7 +193,7 @@ async function main(){
  let values;
  try{({values}=parseArgs({options:{help:{type:"boolean",short:"h"},"case-file":{type:"string"},output:{type:"string"},"execute-demo":{type:"boolean"},"approved-image-transfer":{type:"boolean"}}}));}
  catch{console.error("Invalid command arguments. "+usage);process.exitCode=1;return;}
- if(values.help){console.log(usage+"\nWithout both execution flags, validates local evidence only and records PLAN_ONLY; no network requests. Live execution requires reviewed demo policy, dedicated accounts, location, original before/after images and local SEEFIX_REGRESSION_ADMIN_PASSWORD (or SEEFIX_REGRESSION_PASSWORD) plus SEEFIX_DEMO_PASSWORD.");return;}
+ if(values.help){console.log(usage+"\nWithout both execution flags, validates local evidence only and records PLAN_ONLY; no network requests. Live execution requires reviewed demo policy, dedicated accounts, registered location or active building, original before/after images and local SEEFIX_REGRESSION_ADMIN_PASSWORD (or SEEFIX_REGRESSION_PASSWORD) plus SEEFIX_DEMO_PASSWORD.");return;}
  if(!values["case-file"]||!values.output){console.error("Missing --case-file or --output. "+usage);process.exitCode=1;return;}
  let file,manifest,before,after;
  try{file=await realpath(values["case-file"]);manifest=JSON.parse(await readFile(file,"utf8"));}
