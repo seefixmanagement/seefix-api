@@ -2,6 +2,8 @@ import { Router } from "express";
 import { query, withTransaction } from "../database.js";
 import { ApiError } from "../errors.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
+import { activePolicy } from "../services/automation-policy-governance.js";
+import { isTestReport, testReportIdentity, isTestAccount, isTestApproval } from "../services/automation-test-scope.js";
 
 const router=Router();
 router.use(requireAuth,requireRoles("ADMIN","MAINTENANCE_SUPERVISOR"));
@@ -89,6 +91,31 @@ router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
  const id=uuid(req.params.id),b=req.body??{},checks=["materialsReady","equipmentReady","accessReady","authorizationReady"].map(k=>bool(b[k]));
  const row=await withTransaction(req.user.id,async c=>{await c.query("SELECT pg_advisory_xact_lock(83731006)");const w=await pending(c,id);
  if(b.expectedUpdatedAt!==undefined && (typeof b.expectedUpdatedAt!=="string"||Date.parse(b.expectedUpdatedAt)!==new Date(w.UpdatedAt).getTime()))throw new ApiError(409,"Work Order changed. Refresh readiness before saving.","AUTOMATION_STALE_WORK_ORDER");
+ // A demonstration may simulate scheduling and readiness only for its own
+ // internal order, not for real maintenance. The same eligibility and dispatch
+ // checks still execute; no simulated fact can qualify an ordinary report.
+ if(Object.hasOwn(b,"demoSimulation")){
+  const control=(await c.query('SELECT * FROM dbo."AutomationControl" WHERE "Id"=1 FOR UPDATE')).rows[0];
+  const matrix=await activePolicy(c);
+  const actor=(await c.query('SELECT "Email","Role","IsActive" FROM dbo."Users" WHERE "Id"=$1 FOR SHARE',[req.user.id])).rows[0];
+  const identity=await testReportIdentity(c,w.ReportId);
+  const selected=(await c.query('SELECT "Id","Email","Role","IsActive","DepartmentOrTrade" FROM dbo."Users" WHERE "Id"=$1 FOR SHARE',[uuid(b.demoWorkerId)])).rows[0];
+  const reference=matrix?.ApprovalReference;
+  const runId=typeof reference==="string"?reference.slice("REGRESSION TEST: ".length):"";
+  const valid=b.demoSimulation===true&&actor?.IsActive===true&&actor.Role==="ADMIN"&&String(actor.Email).toLowerCase()==="admin.test@seefix.local"
+   &&isTestApproval(reference)&&/^[a-z0-9-]{8,32}$/.test(runId)&&reference==="REGRESSION TEST: "+runId&&b.demoApprovalReference===reference
+   &&control?.Mode==="SHADOW"&&control.TestExecution===null&&["RoutingEnabled","InternalDispatchEnabled","ExternalDispatchEnabled","HybridDispatchEnabled","CompletionEnabled"].every(k=>control[k]===false)
+   &&isTestReport(identity)&&String(identity.email).toLowerCase()==="regression-"+runId+"-reporter@seefix.local"
+   &&selected?.IsActive===true&&selected.Role==="WORKER"&&isTestAccount(selected.Email)&&String(selected.Email).toLowerCase()==="regression-"+runId+"-worker@seefix.local"
+   &&w.RouteType==="INTERNAL"&&w.ExecutionType==="INTERNAL"&&String(w.CreatedBy)==="f3000000-0000-4000-8000-000000000001"
+   &&checks.every(Boolean)&&b.plan?.plannedCrewSize===1&&b.plan?.plannedLaborHours===0.1&&b.requiredDepartment===selected.DepartmentOrTrade
+   &&typeof b.requiredDepartment==="string"&&b.requiredDepartment==="REGRESSION TEST "+runId
+   &&b.evidenceReference===reference+" | SIMULATED readiness for isolated software regression; not actual facility authorization"
+   &&Date.parse(b.expiresAt)<=Date.parse(matrix?.ExpiresAt)&&typeof b.expectedUpdatedAt==="string";
+  if(!valid)throw new ApiError(403,"Simulated readiness restricted to an explicitly approved, isolated demonstration order.","AUTOMATION_TEST_SCOPE_INVALID");
+  const existing=(await c.query('SELECT 1 FROM dbo."DispatchReadiness" WHERE "WorkOrderId"=$1',[id])).rowCount;
+  if(existing)throw new ApiError(409,"Existing readiness preserved; simulation must not overwrite facts.","AUTOMATION_TEST_SCOPE_CONFLICT");
+ }
  if(b.plan!==undefined){
   if(w.RouteType!=="INTERNAL"||w.ExecutionType!=="INTERNAL")fail("Procurement planning must be changed through its authorized outcome.");
   if(typeof b.expectedUpdatedAt!=="string")fail("Expected work order revision required.");

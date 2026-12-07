@@ -1,6 +1,7 @@
 // Single-case live lifecycle observer. Uses actual API/agents and scoped execution.
-// This runner never approves a model-generated scope, records operational readiness,
-// changes global execution flags, or supplies a detector/sign-off verdict.
+// This runner never approves a model-generated scope, changes global execution
+// flags, or supplies detector/sign-off verdicts. Explicit test-only simulated
+// readiness is isolated by the API to the marked demonstration order.
 import {randomUUID,createHash} from "node:crypto";
 import {readFile,realpath,stat,writeFile} from "node:fs/promises";
 import {parseArgs} from "node:util";
@@ -18,6 +19,10 @@ export function validateLifecycle(input){
  requireFact(input?.confirmDemoOnly===true&&input.approvedImageTransfer===true,"Explicit demonstration and image-transfer authorization required.");
  requireFact(typeof input.approvalReference==="string"&&input.approvalReference.startsWith("REGRESSION TEST:")&&input.approvalReference.length<=500,"Existing approved demo policy reference required.");
  requireFact(testAccount(input.reporterEmail)&&testAccount(input.workerEmail)&&input.reporterEmail!==input.workerEmail,"Distinct dedicated test reporter and worker required.");
+ if(input.simulateDemoReadiness===true){
+  const runId=input.approvalReference.slice("REGRESSION TEST: ".length);
+  requireFact(/^[a-z0-9-]{8,32}$/.test(runId)&&input.approvalReference==="REGRESSION TEST: "+runId&&input.reporterEmail==="regression-"+runId+"-reporter@seefix.local"&&input.workerEmail==="regression-"+runId+"-worker@seefix.local","Simulated readiness requires matching bootstrap-created demonstration identities.");
+ }
  requireFact(uuid(input.locationId)&&typeof input.description==="string"&&input.description.trim()&&input.description.length<=3500,"Known facility location and test description required.");
  requireFact(Number.isInteger(input.waitSeconds)&&input.waitSeconds>=30&&input.waitSeconds<=600,"Wait must be 30–600 seconds.");
  for(const field of ["before","after"]){
@@ -49,7 +54,7 @@ export async function runLifecycle({manifest,before,after,adminPassword,demoPass
  }
  const hashes=[...before,...after].map(f=>f.sha256);
  requireFact(new Set(hashes).size===hashes.length,"Duplicate before/after evidence is not eligible.");
- const result={scope:"LIVE_SCOPED_AUTONOMOUS_LIFECYCLE",status:"BLOCKED",globalActivationAuthorized:false,fullAutonomousWorkflowVerified:false,checks:[],stages:[],limitations:["Existing reviewed demo policy and actual authoritative server screening required.","No fabricated physical readiness, worker qualification, detector verdict or technical sign-off.","Worker start and completion submission represent demonstration actions only. No physical repair is claimed."]};
+ const result={scope:"LIVE_SCOPED_AUTONOMOUS_LIFECYCLE",status:"BLOCKED",globalActivationAuthorized:false,fullAutonomousWorkflowVerified:false,checks:[],stages:[],limitations:["Existing reviewed demo policy and actual authoritative server screening required.","If explicitly requested, test-only readiness is simulated and labeled; it is not physical readiness. No detector verdict or technical sign-off is supplied.","Worker start and completion submission represent demonstration actions only. No physical repair is claimed."]};
  const check=async(name,ok,detail)=>{result.checks.push({name,status:ok?"PASS":"BLOCKED",...(detail?{detail}:{})});await save(result);requireFact(ok,name);};
  async function request(endpoint,{token,method="GET",body,timeout=15000}={}){
   const res=await fetcher(origin+endpoint,{method,headers:{Accept:"application/json",...(token?{Authorization:"Bearer "+token}:{}),...(body===undefined?{}:{"Content-Type":"application/json"})},body:body===undefined?undefined:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(timeout)});
@@ -129,8 +134,18 @@ export async function runLifecycle({manifest,before,after,adminPassword,demoPass
   await stage("Agent routing and work order creation",["ROUTING"],{route:"INTERNAL",workOrderStatus:"PENDING_ASSIGNMENT"});
   const routed=await own();orderId=routed.workOrder?.Id;result.workOrderId=orderId;
   await check("System actor created the internal work order",uuid(orderId)&&routed.maintenanceReview?.ReviewedBy===SYSTEM_ACTOR&&routed.workOrder.CreatedBy===SYSTEM_ACTOR);
-  // Operational facts are not invented by a test runner. An authorized,
-  // revision-bound readiness record must already be available to the system.
+  if(manifest.simulateDemoReadiness===true){
+   await check("SHADOW retained before explicitly simulated readiness",await shadow());
+   const w=await getOrder(),runId=manifest.approvalReference.slice("REGRESSION TEST: ".length);
+   const readiness=await request("/api/automation/operations/work-orders/"+orderId+"/readiness",{token:admin.token,method:"PUT",body:{
+    demoSimulation:true,demoApprovalReference:manifest.approvalReference,demoWorkerId:worker.id,
+    expectedUpdatedAt:w.UpdatedAt,materialsReady:true,equipmentReady:true,accessReady:true,authorizationReady:true,
+    requiredDepartment:"REGRESSION TEST "+runId,plan:{plannedStartAt:new Date(clock()+120000).toISOString(),plannedLaborHours:0.1,plannedCrewSize:1},
+    evidenceReference:manifest.approvalReference+" | SIMULATED readiness for isolated software regression; not actual facility authorization",
+    expiresAt:new Date(Math.min(Date.parse(policy.body.active.ExpiresAt),clock()+1800000)).toISOString()
+   }});
+   await check("Explicit isolated demo readiness recorded",readiness.status===200&&readiness.body?.readiness?.WorkOrderId===orderId);
+  }
   const preview=await request("/api/work-orders/"+orderId+"/dispatch-preview",{token:admin.token});
   const proposal=preview.body?.preview??preview.body?.proposal??preview.body;
   await check("Independent current operational readiness and test personnel",preview.status===200&&proposal?.action==="RECOMMEND_INTERNAL"&&proposal.leadUserId===worker.id,{action:proposal?.action??null,reason:proposal?.reason??null});
