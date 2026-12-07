@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { ApiError } from "../errors.js";
 import { query } from "../database.js";
 import { config } from "../config.js";
+import { inspectImageQuality } from "./image-quality.js";
 const LIMIT=10*1024*1024;
 const BATCH_BUDGET_MS=40000;
 const BATCH_CONCURRENCY=3;
@@ -13,7 +14,7 @@ export function authenticityEnforced(env=process.env){
  return mode==="enforce";
 }
 // Adapter revision, NOT a claimed DeepAI model release. Old custom-provider PASS records are not current evidence.
-export const DEEPAI_SCREENING_VERSION="deepai-upload-query-v1";
+export const DEEPAI_SCREENING_VERSION="deepai-upload-query-v2-quality";
 export const DEEPAI_UPLOAD="https://api.deepai.org/ai-image-detector-upload";
 export const DEEPAI_QUERY="https://api.deepai.org/ai-image-detector-query";
 const DEEPAI_TIMEOUT_MS=30000;
@@ -61,6 +62,8 @@ export async function detectImage(bytes,settings,{fetcher=fetch,signal,wait=(ms,
  if(bytes.length>LIMIT)throw new ApiError(413,"Image exceeds screening size limit.","FILE_TOO_LARGE");
  const unavailable={sha256:digest,status:"UNAVAILABLE",score:null,version:DEEPAI_SCREENING_VERSION};
  if(settings?.version!==DEEPAI_SCREENING_VERSION)return unavailable;
+ let quality;try{quality=await inspectImageQuality(bytes);}catch{throw new ApiError(415,"Image cannot be decoded safely. Choose a different original photo.","INVALID_IMAGE_QUALITY");}
+ if(quality.status!=="PASS")return {...unavailable,status:"INCONCLUSIVE",quality};
  const active=signal?AbortSignal.any([signal,AbortSignal.timeout(settings.timeout)]):AbortSignal.timeout(settings.timeout);
  async function request(url,body,json=false){
   active.throwIfAborted();
@@ -80,11 +83,11 @@ export async function detectImage(bytes,settings,{fetcher=fetch,signal,wait=(ms,
    const result=await request(DEEPAI_QUERY,JSON.stringify({id}),true);
    if(result.id!==id)throw Error("Unexpected DeepAI job ID");
    const verdict=interpretDeepAI(result);
-   if(verdict)return {...verdict,sha256:digest,version:DEEPAI_SCREENING_VERSION};
+   if(verdict)return {...verdict,sha256:digest,version:DEEPAI_SCREENING_VERSION,quality};
    await wait(POLL_MS,active);
   }
  }catch{}
- return unavailable;
+ return {...unavailable,quality};
 }
 // Only the versioned original from our configured Cloudinary account can be fetched.
 // No caller-supplied URL, transforms, redirects, or unversioned assets are accepted.
@@ -95,9 +98,10 @@ export function originalImageUrl(resource,cloudName=config.cloudinaryCloudName){
  if(segments.some(s=>!s||s==="."||s===".."))throw new ApiError(400,"Invalid image reference.","VALIDATION_ERROR");
  return "https://res.cloudinary.com/"+encodeURIComponent(cloudName)+"/image/upload/v"+Number(version)+"/"+segments.map(encodeURIComponent).join("/")+"."+format;
 }
-export async function screenUploads(user,purpose,resources,{env=process.env,fetcher=fetch,q=query,cloudName=config.cloudinaryCloudName,declaredDigests=null}={}){
- const settings=detectorSettings(env);
- if(!settings)return [];
+export async function screenUploads(user,purpose,resources,{env=process.env,fetcher=fetch,q=query,cloudName=config.cloudinaryCloudName,declaredDigests=null,reviewOnly=false}={}){
+ // Explicit human-review submissions never produce a trusted PASS record, even if the detector would pass.
+ const settings=reviewOnly?null:detectorSettings(env);
+ if(!settings&&!reviewOnly)return [];
  if(!["report-image","completion-image"].includes(purpose)||!Array.isArray(resources)||resources.length<1||resources.length>5)throw new ApiError(400,"Valid image evidence batch required.","VALIDATION_ERROR");
  if(declaredDigests&&(!Array.isArray(declaredDigests)||declaredDigests.length!==resources.length||declaredDigests.some(d=>typeof d!=="string"||!/^[0-9a-f]{64}$/.test(d))))throw new ApiError(400,"Invalid image digest list.","VALIDATION_ERROR");
  // Validate every reference before any external transfer.
@@ -115,6 +119,7 @@ export async function screenUploads(user,purpose,resources,{env=process.env,fetc
   }catch{throw new ApiError(503,"Original image could not be verified. Retry or replace it.","IMAGE_SCREENING_UNAVAILABLE");}
   if(declaredDigests&&sha(bytes)!==declaredDigests[i])throw new ApiError(409,"Uploaded original differs from the submitted image digest.","IMAGE_DIGEST_MISMATCH");
   deadline.throwIfAborted();
+  if(reviewOnly){imageMime(bytes);try{await inspectImageQuality(bytes);}catch{throw new ApiError(415,"Image cannot be decoded safely. Choose a different original photo.","INVALID_IMAGE_QUALITY");}return null;}
   return detectImage(bytes,settings,{fetcher,signal:deadline});
  }
  for(let offset=0;offset<resources.length;offset+=BATCH_CONCURRENCY){
@@ -126,12 +131,14 @@ export async function screenUploads(user,purpose,resources,{env=process.env,fetc
   for(let j=0;j<indices.length;j++){
    const r=resources[indices[j]],outcome=outcomes[j];
    if(outcome.status==="rejected")throw outcome.reason instanceof ApiError?outcome.reason:unavailable();
+   if(reviewOnly)continue;
    const result=outcome.value;
   const row=(await q(`INSERT INTO dbo."ImageAuthenticityChecks" ("UserId","Purpose","AssetId","PublicId","AssetVersion","Sha256","ProviderVersion","Status","Score") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING "Id"`,[user.id,purpose,r.asset_id,r.public_id,Number(r.version),result.sha256,result.version,result.status,result.score])).rows[0];
   if(!row?.Id)throw new ApiError(503,"Screening evidence could not be persisted.","IMAGE_SCREENING_UNAVAILABLE");
   if(result.status!=="PASS"){
+   if(result.quality?.status==="REVIEW")throw new ApiError(422,"Photo is too dark or blurry. Retake it or explicitly request human evidence review.","IMAGE_QUALITY_REVIEW_REQUIRED");
    if(result.status==="UNAVAILABLE")throw new ApiError(503,"Image screening unavailable. Retry later.","IMAGE_SCREENING_UNAVAILABLE");
-   if(result.status==="SUSPECTED_SYNTHETIC")throw new ApiError(422,"Image may be synthetic. Replace it with original photographic evidence.","IMAGE_SUSPECTED_SYNTHETIC");
+   if(result.status==="SUSPECTED_SYNTHETIC")throw new ApiError(422,"Image may be synthetic. Replace it or explicitly request human evidence review.","IMAGE_SUSPECTED_SYNTHETIC");
    throw new ApiError(422,"Image screening inconclusive. Replace the image or seek review.","IMAGE_SCREENING_INCONCLUSIVE");
   }
   checks.push({id:row.Id,assetId:r.asset_id,publicId:r.public_id,version:Number(r.version),sha256:result.sha256,providerVersion:result.version});

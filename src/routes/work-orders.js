@@ -1,5 +1,6 @@
 import { getHybridPlan,saveHybridPlan,resetExternalDispatch } from "../services/automation-hybrid-dispatch.js";
 import { screenUploads, bindImageChecks } from "../services/automation-image-authenticity.js";
+import { reviewRequested, reviewNotes } from "../services/image-quality.js";
 import { createHash } from "node:crypto";
 import { Router } from "express";
 import { dispatchPreview } from "../services/automation-dispatch-preview.js";
@@ -376,6 +377,7 @@ router.post(
       const repairNotes = String(req.body?.repairNotes || "").trim();
       if (!repairNotes)
         throw new ApiError(400, "repairNotes is required.", "VALIDATION_ERROR");
+      let reviewOnly;try{reviewOnly=reviewRequested(req.body?.evidenceReviewRequested);}catch{throw new ApiError(400,"evidenceReviewRequested must be a boolean.","VALIDATION_ERROR");}
       const actualMaterials = parseActualMaterials(req.body?.actualMaterials);
       const images = imagePublicIds != null
         ? await claimUploads(req.user, "completion-image", imagePublicIds)
@@ -387,14 +389,14 @@ router.post(
             resourceType: "image",
           }),
         );
-      const screening=await screenUploads(req.user,"completion-image",images,{declaredDigests:imagePublicIds==null?files.map(f=>createHash("sha256").update(f.buffer).digest("hex")):req.body?.imageDigests??null});
+      const screening=await screenUploads(req.user,"completion-image",images,{declaredDigests:imagePublicIds==null?files.map(f=>createHash("sha256").update(f.buffer).digest("hex")):req.body?.imageDigests??null,reviewOnly});
       const row = await withTransaction(req.user.id, async (c) => {
         await c.query("SELECT pg_advisory_xact_lock(83731006)");
         const current=(await c.query('SELECT * FROM "dbo"."WorkOrders" WHERE "Id"=$1 FOR UPDATE',[wo.Id])).rows[0];
         await workOrderAccess(wo.Id,req.user,{db:c});
         if(current?.Status!=="IN_PROGRESS")throw new ApiError(409,"Completion can only be submitted from IN_PROGRESS.","INVALID_WORK_ORDER_STATE");
         if (imagePublicIds != null) await lockUnusedUploads(c, images.map((i) => i.public_id));
-        await bindImageChecks(c,req.user,"completion-image",wo.Id,images,screening);
+        if(!reviewOnly)await bindImageChecks(c,req.user,"completion-image",wo.Id,images,screening);
         for (const result of images) {
           const img = reportImageRecord(result, false);
           await c.query(
@@ -439,7 +441,7 @@ router.post(
           [
             wo.Id,
             req.user.id,
-            repairNotes,
+            reviewOnly?reviewNotes(repairNotes):repairNotes,
             req.body?.actualLaborHours ?? null,
             req.body?.actualCrewSize ?? null,
             req.body?.actualDurationDays ?? null,
@@ -450,10 +452,10 @@ router.post(
         await notifyRole(c, "MAINTENANCE_SUPERVISOR", {
           type: "WORK_ORDER_COMPLETION_SUBMITTED",
           title: "Completion submitted",
-          message: `${submitted.WorkOrderNo} requires completion review.`,
+          message: reviewOnly?`${submitted.WorkOrderNo} includes unverified completion evidence. Independent human review is required.`:`${submitted.WorkOrderNo} requires completion review.`,
           entityType: "WORK_ORDER",
           entityId: wo.Id,
-          payload: { workOrderNo: submitted.WorkOrderNo },
+          payload: { workOrderNo: submitted.WorkOrderNo, ...(reviewOnly?{evidenceReviewRequested:true}:{}) },
           deduplicationKey: `work-order:${wo.Id}:completion-submitted:${submitted.CompletionSubmittedAt?.toISOString?.() || submitted.CompletionSubmittedAt}`,
         });
         await notifyReporterForWorkOrder(c, wo.Id, {

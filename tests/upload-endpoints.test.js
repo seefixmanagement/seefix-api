@@ -33,7 +33,9 @@ const WORK_ORDER = "44444444-4444-4444-8444-444444444444";
 const HANDOFF = "55555555-5555-4555-8555-555555555555";
 
 // --- in-memory database -------------------------------------------------------------------------------------
-const db = { attached: new Set(), locks: new Map(), log: [] };
+const {qualityFixture}=await import("./helpers/quality-fixture.js");
+const fixturePhoto=await qualityFixture();
+const db = { attached: new Set(), locks: new Map(), log: [], statements: [] };
 const isAssetId = (v) => typeof v === "string" && v.startsWith("seefix/");
 
 function lock(key) {
@@ -45,7 +47,7 @@ function lock(key) {
 }
 
 async function run(sql, params = [], tx = null) {
-  db.log.push(sql);
+  db.log.push(sql);db.statements.push({sql,params});
   const none = { rows: [], rowCount: 0 };
   if (/^(BEGIN|COMMIT|ROLLBACK)/.test(sql)) {
     if (sql === "COMMIT") tx.pending.forEach((id) => db.attached.add(id));
@@ -93,7 +95,7 @@ pool.connect = async () => {
 const resources = new Map();
 function directUpload(publicId, user, purpose, resourceType = "image") {
   resources.set(publicId, {
-    public_id: publicId, resource_type: resourceType, format: resourceType === "image" ? "jpg" : undefined, bytes: 3, version:123, asset_id:"asset:"+publicId,
+    public_id: publicId, resource_type: resourceType, format: resourceType === "image" ? "jpg" : undefined, bytes: fixturePhoto.length, version:123, asset_id:"asset:"+publicId,
     secure_url: `https://res.cloudinary.com/demo/${publicId}`, tags: [PENDING_TAG, ownerTag(user.id), purposeTag(purpose)],
   });
   return publicId;
@@ -127,7 +129,7 @@ const postForm = (path, user, entries) => {
   for (const [key, value, name] of entries) name ? form.append(key, value, name) : form.append(key, value);
   return fetch(base + path, { method: "POST", headers: auth(user), body: form });
 };
-const jpeg = () => new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" });
+const jpeg = () => new Blob([fixturePhoto], { type: "image/jpeg" });
 
 test("reports: legacy multipart and direct-upload JSON are both accepted", async () => {
   const legacy = await postForm("/api/reports", USERS.reporter, [["images", jpeg(), "a.jpg"], ["description", "Leak"]]);
@@ -195,7 +197,7 @@ test("concurrent requests attaching one upload to different record types: exactl
 });
 
 test("server authenticity gate rejects both upload paths and ignores client claims; valid provider evidence binds in transaction",async()=>{
- const oldFetch=globalThis.fetch, original=Buffer.from([255,216,255]),digest=createHash("sha256").update(original).digest("hex");
+ const oldFetch=globalThis.fetch, original=fixturePhoto,digest=createHash("sha256").update(original).digest("hex");
  Object.assign(process.env,{IMAGE_AUTHENTICITY_ENABLED:"enforce",DEEPAI_IMAGE_SCREENING_APPROVED:"true"});
  let verdict="SUSPECTED_SYNTHETIC",wrongJob=false;
  globalThis.fetch=async(url,options)=>{
@@ -227,4 +229,23 @@ test("server authenticity gate rejects both upload paths and ignores client clai
   assert.ok(db.attached.has(report)&&db.attached.has(completion));
   assert.ok(db.log.some(x=>x.includes('UPDATE dbo."ImageAuthenticityChecks" SET "EntityId"')));
  }finally{globalThis.fetch=oldFetch;process.env.IMAGE_AUTHENTICITY_ENABLED="off";delete process.env.DEEPAI_IMAGE_SCREENING_APPROVED;}
+});
+
+test("explicit human evidence review validates bytes, marks notes, and never binds PASS on either submission path",async()=>{
+ const previous=globalThis.fetch;let providerCalls=0;
+ Object.assign(process.env,{IMAGE_AUTHENTICITY_ENABLED:"enforce",DEEPAI_IMAGE_SCREENING_APPROVED:"true"});
+ globalThis.fetch=async(url,opts)=>{if(String(url).startsWith("https://res.cloudinary.com/demo/image/upload/v123/"))return new Response(fixturePhoto);if(String(url).startsWith("https://api.deepai.org/")){providerCalls++;throw Error("review path must not transfer to detector");}return previous(url,opts);};
+ try{
+  const start=db.statements.length,report=directUpload("seefix/reports/review-only",USERS.reporter,"report-image"),completion=directUpload("seefix/work-orders/review-only",USERS.worker,"completion-image");
+  const digest=createHash("sha256").update(fixturePhoto).digest("hex");
+  const a=await postJson("/api/reports",USERS.reporter,{imagePublicIds:[report],description:"Review concern",evidenceReviewRequested:true});
+  assert.equal(a.status,201,await a.clone().text());
+  const b=await postJson("/api/work-orders/"+WORK_ORDER+"/completion",USERS.worker,{imagePublicIds:[completion],repairNotes:"Review repair",imageDigests:[digest],evidenceReviewRequested:true});
+  assert.equal(b.status,200,await b.clone().text());
+  const writes=db.statements.slice(start);
+  assert.equal(providerCalls,0);assert.ok(!writes.some(x=>x.sql.includes('UPDATE dbo."ImageAuthenticityChecks" SET "EntityId"')));
+  assert.ok(writes.some(x=>x.sql.includes('INSERT INTO "dbo"."Reports"')&&x.params.some(v=>typeof v==="string"&&v.startsWith("[EVIDENCE REVIEW REQUIRED"))));
+  assert.ok(writes.some(x=>x.sql.includes('UPDATE "dbo"."WorkOrders" SET "Status"=')&&x.params.some(v=>typeof v==="string"&&v.startsWith("[EVIDENCE REVIEW REQUIRED"))));
+  const invalid=await postJson("/api/reports",USERS.reporter,{imagePublicIds:[report],description:"Invalid flag",evidenceReviewRequested:"yes"});assert.equal(invalid.status,400);
+ }finally{globalThis.fetch=previous;process.env.IMAGE_AUTHENTICITY_ENABLED="off";delete process.env.DEEPAI_IMAGE_SCREENING_APPROVED;}
 });

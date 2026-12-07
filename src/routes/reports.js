@@ -11,6 +11,7 @@ import { presentReport, presentAgentStatus } from "../services/report-presentati
 import { cancelReport } from "../services/report-cancellation.js";
 import { findActiveReport } from "../services/report-active-policy.js";
 import { optionalUuid } from "../utils/materials.js";
+import { reviewRequested } from "../services/image-quality.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -60,11 +61,13 @@ router.post(
         );
       }
 
+      let evidenceReviewRequested;try{evidenceReviewRequested=reviewRequested(req.body?.evidenceReviewRequested);}catch{throw new ApiError(400,"evidenceReviewRequested must be a boolean.","VALIDATION_ERROR");}
       const report = await createReport(
         req.user,
         {
           description: req.body.description,
           notes: req.body.notes,
+          evidenceReviewRequested,
           locationId: req.body.locationId || null,
           building: req.body.building,
           floor: req.body.floor,

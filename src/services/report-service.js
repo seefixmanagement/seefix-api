@@ -9,7 +9,8 @@ import {
 } from "../cloudinary.js";
 import { claimUploads, lockUnusedUploads } from "../direct-uploads.js";
 import { ApiError } from "../errors.js";
-import { createNotification } from "./notifications.js";
+import { createNotification, notifyRole } from "./notifications.js";
+import { reviewNotes } from "./image-quality.js";
 import { presentReport } from "./report-presentation.js";
 import { assertNoActiveReport } from "./report-active-policy.js";
 
@@ -71,7 +72,7 @@ export function clientRequestHash(fields, imageDigests) {
   return sha256(
     JSON.stringify([
       text(fields.description),
-      text(fields.notes),
+      text(fields.evidenceReviewRequested===true?reviewNotes(fields.notes):fields.notes),
       text(fields.locationId),
       text(fields.building),
       text(fields.floor),
@@ -173,7 +174,8 @@ async function createNewReport(user, fields, { files = [], imagePublicIds, clien
       uploaded = ownUploads;
     }
 
-    const screening=await screenUploads(user,"report-image",uploaded,{declaredDigests});
+    const reviewOnly=fields.evidenceReviewRequested===true;
+    const screening=await screenUploads(user,"report-image",uploaded,{declaredDigests,reviewOnly});
     const report = await withTransaction(user.id, async (client) => {
       // Serialize report creation by Reporter across concurrent HTTP workers.
       // This lock is only a performance improvement; the partial unique index
@@ -203,7 +205,7 @@ async function createNewReport(user, fields, { files = [], imagePublicIds, clien
         [
           user.id,
           fields.description || null,
-          fields.notes || null,
+          reviewOnly?reviewNotes(fields.notes):fields.notes || null,
           location.locationId,
           location.building,
           location.floor,
@@ -215,7 +217,7 @@ async function createNewReport(user, fields, { files = [], imagePublicIds, clien
       );
 
       const row = inserted.rows[0];
-      await bindImageChecks(client,user,"report-image",row.id,uploaded,screening);
+      if(!reviewOnly)await bindImageChecks(client,user,"report-image",row.id,uploaded,screening);
 
       for (let i = 0; i < uploaded.length; i += 1) {
         const image = reportImageRecord(uploaded[i], i === 0);
@@ -253,6 +255,7 @@ async function createNewReport(user, fields, { files = [], imagePublicIds, clien
         createdAt: row.createdAt,
       });
 
+      if(reviewOnly)await notifyRole(client,"MAINTENANCE_SUPERVISOR",{type:"REPORT_SUBMITTED",title:"Evidence requires human review",message:`Report ${row.reportNo} includes unverified photographs. Assess the reported concern independently; do not treat the images as authenticated.`,entityType:"REPORT",entityId:row.id,payload:{reportNo:row.reportNo,evidenceReviewRequested:true},deduplicationKey:`report:${row.id}:evidence-review`,createdAt:row.createdAt});
       return row;
     });
 

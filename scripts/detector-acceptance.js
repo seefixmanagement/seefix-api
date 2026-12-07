@@ -53,7 +53,7 @@ export async function benchmarkDetector({cases,folder,settings,detect=detectImag
    if(bytes.length>MAX_BYTES)throw Error("Image changed");
    result=await detect(bytes,settings);
   }catch{result={status:"UNAVAILABLE",score:null,version:settings.version};}
-  samples.push({id:c.id,expectedStatus:c.expectedStatus,status:result.status,score:result.score??null,latencyMs:Math.round(performance.now()-started)});
+  samples.push({id:c.id,expectedStatus:c.expectedStatus,status:result.status,score:result.score??null,quality:result.quality??null,latencyMs:Math.round(performance.now()-started)});
  }
  return {kind:"detector-provider-acceptance",providerVersion:settings.version,generatedAt:new Date().toISOString(),...summarizeDetector(samples),samples,
  limitations:"Expected labels and transfer approval are supplied by the owner; no independent provenance or institutional approval is inferred. Agreement is not proof of authenticity. No production state changed."};
