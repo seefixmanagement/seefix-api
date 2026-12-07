@@ -158,6 +158,7 @@ export async function runReportRegression({cases,admin,reporter,fetcher=fetch,ma
     entry.submissionToSafetyEscalationMs=Number.isFinite(age)&&age>=0?age:null;
    }
    const elapsed=Date.parse(v.AgentCompletedAt)-Date.parse(v.AgentStartedAt),total=Date.parse(v.AgentCompletedAt)-Date.parse(v.CreatedAt);
+   entry.reportCreatedAt=v.CreatedAt??null;entry.agentStartedAt=v.AgentStartedAt??null;entry.agentCompletedAt=v.AgentCompletedAt??null;entry.recordedAiProcessingMs=Number.isFinite(Number(v.AiProcessingTimeMs))&&v.AiProcessingTimeMs!=null?Number(v.AiProcessingTimeMs):null;
    entry.agentProcessingMs=Number.isFinite(elapsed)&&elapsed>=0?elapsed:null;
    entry.submissionToAssessmentMs=Number.isFinite(total)&&total>=0?total:null;
    entry.observedWallMs=clock()-started;
