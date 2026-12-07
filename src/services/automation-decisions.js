@@ -156,7 +156,6 @@ export async function recordCompletionSignoff(c,actor,id,b){
  if(!uuid(id)||!uuid(b.inspectorUserId)||!["ACCEPTABLE","DEFECT_REMAINS"].includes(b.outcome)||!text(b.evidenceReference)||b.confirmIndependentInspection!==true)bad("Qualified inspection evidence and outcome required.");
  const w=await orderSource(c,id,true);
  if(!w||w.Status!=="COMPLETION_SUBMITTED"||w.CompletionAgentStatus!=="COMPLETED"||w.SourceRevision!==b.expectedRevision)bad("Completion assessment changed or not ready.","AUTOMATION_STALE_COMPLETION",409);
- if(hasReviewMarker(w.RepairNotes)||hasReviewMarker(r?.Notes))return {...review("Explicit unverified evidence request: independent human completion review only."),sourceRevision:w.SourceRevision};
  const p=await completionPolicy(c,w);
  if(!p||!await qualifiedInspector(c,w,b.inspectorUserId))bad("Current scoped completion policy and independently qualified inspector required.","AUTOMATION_SIGNOFF_REQUIRED",409);
  const row=(await c.query(`INSERT INTO dbo."CompletionSignoffs" ("WorkOrderId","SourceRevision","PolicyId","InspectorUserId","Outcome","EvidenceReference","VerifiedBy","ExpiresAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
@@ -175,6 +174,7 @@ export async function completionDecision(c,id,{lock=false,detectorVersion=DEEPAI
  const w=await orderSource(c,id,lock);
  if(!w||w.Status!=="COMPLETION_SUBMITTED"||w.CompletionAgentStatus!=="COMPLETED")return review("Work order completion is not assessed or no longer pending.");
  const r=(await c.query(`SELECT * FROM dbo."Reports" WHERE "Id"=$1 ${lock?"FOR SHARE":""}`,[w.ReportId])).rows[0];
+ if(hasReviewMarker(w.RepairNotes)||hasReviewMarker(r?.Notes))return {...review("Explicit unverified evidence request: independent human completion review only."),sourceRevision:w.SourceRevision};
  const p=await completionPolicy(c,w);
  const before=await evidenceCount(c,"report-image",w.ReportId,detectorVersion),after=await evidenceCount(c,"completion-image",id,detectorVersion);
  const overlap=(await c.query(`SELECT 1 FROM dbo."ImageAuthenticityChecks" a JOIN dbo."ImageAuthenticityChecks" b ON a."Sha256"=b."Sha256" AND a."ProviderVersion"=b."ProviderVersion"
