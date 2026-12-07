@@ -1,7 +1,7 @@
 -- Extend the disposable contract fixture for shared business mutations.
 -- These minimal trigger models reproduce the workflow contracts exercised by the API.
 -- They do NOT replace a rehearsal against the actual production schema.
-ALTER TABLE dbo."Reports" ADD COLUMN "PriorityScore" integer,ADD COLUMN "ParentReportId" uuid,ADD COLUMN "ResolvedAt" timestamptz,ADD COLUMN "ReviewedBy" uuid,ADD COLUMN "ReviewedAt" timestamptz;
+ALTER TABLE dbo."Reports" ADD COLUMN "PriorityScore" integer,ADD COLUMN "ParentReportId" uuid,ADD COLUMN "ResolvedAt" timestamptz; -- ReviewedBy/ReviewedAt now provided by the operational fixture.
 ALTER TABLE dbo."MaintenanceRequests" ADD COLUMN "RequestNo" text DEFAULT ('MR-'||gen_random_uuid()::text),ADD COLUMN "EffectiveUrgency" text,ADD COLUMN "SafetyRequirements" text,ADD COLUMN "PreliminaryMaterialsNotes" text,ADD COLUMN "EstimatedLaborHoursMax" numeric,ADD COLUMN "TargetStartAt" timestamptz,ADD COLUMN "DesiredCompletionAt" timestamptz,ADD COLUMN "CurrentRevisionNo" integer DEFAULT 0,ADD COLUMN "LastRevisedAt" timestamptz,ADD COLUMN "UpdatedAt" timestamptz DEFAULT now();
 ALTER TABLE dbo."MaintenanceReviews" ALTER COLUMN "Id" SET DEFAULT gen_random_uuid(),ADD COLUMN "ReportId" uuid,ADD COLUMN "MaintenanceRequestId" uuid,ADD COLUMN "FinalCategory" text,ADD COLUMN "PriorityScoreAtReview" integer,ADD COLUMN "OverrideReason" text,ADD COLUMN "DecisionReason" text,ADD COLUMN "Notes" text,ADD COLUMN "ReviewedBy" uuid,ADD COLUMN "ReviewedAt" timestamptz;
 CREATE UNIQUE INDEX "UX_FixtureReviewReport" ON dbo."MaintenanceReviews"("ReportId");
