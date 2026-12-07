@@ -4,6 +4,7 @@ import { Router } from "express";
 import { query,withTransaction } from "../database.js";
 import { ApiError } from "../errors.js";
 import { requireAuth,requireRoles } from "../middleware/auth.js";
+import { SIMPLE_ROUTINE_CONTROL,SIMPLE_CONTROL_EXPIRY,visibleMode } from "../services/automation-simple-control.js";
 import { activePolicy } from "../services/automation-policy-governance.js";
 import { executeWorkflowJob } from "../services/automation-workflow-execution.js";
 import {validateTestGrant,isTestApproval,isTestReport,testReportIdentity} from "../services/automation-test-scope.js";
@@ -32,10 +33,27 @@ router.post("/evidence-reviews/:id",async(req,res,next)=>{try{
 router.get("/control",async(_req,res,next)=>{try{
  res.set("Cache-Control","no-store");
  const r=await query('SELECT * FROM dbo."AutomationControl" WHERE "Id"=1');
- res.json({control:r.rows[0],machineExecutionAvailable:executionEnabled()});
+ res.json({control:r.rows[0],automationMode:visibleMode(r.rows[0]),machineExecutionAvailable:executionEnabled()});
 }catch(e){next(e);}});
 router.put("/control",async(req,res,next)=>{try{
- const b=req.body??{},mode=b.mode;
+ const b=req.body??{};
+ if(b.mode==="AUTOMATIC"||(b.mode==="MANUAL"&&Object.keys(b).length===1)){
+  if(Object.keys(b).length!==1)throw new ApiError(400,"Simple mode accepts only the mode field.","VALIDATION_ERROR");
+  const automatic=b.mode==="AUTOMATIC";
+  if(automatic&&!executionEnabled())throw new ApiError(409,"Machine execution is not configured.","AUTOMATION_EXECUTION_FORBIDDEN");
+  const control=await withTransaction(req.user.id,async c=>{
+   await c.query("SELECT pg_advisory_xact_lock(83731006)");
+   const actor=(await c.query('SELECT "Role","IsActive" FROM dbo."Users" WHERE "Id"=$1 FOR SHARE',[req.user.id])).rows[0];
+   if(!actor?.IsActive||!["ADMIN","MAINTENANCE_SUPERVISOR"].includes(actor.Role))throw new ApiError(403,"Authorized maintenance operator required.","FORBIDDEN");
+   const previous=(await c.query('SELECT * FROM dbo."AutomationControl" WHERE "Id"=1 FOR UPDATE')).rows[0];
+   if(!previous||!Object.hasOwn(previous,"TestExecution"))throw new ApiError(503,"Automation schema not ready.","AUTOMATION_SCHEMA_NOT_READY");
+   if(automatic&&previous.TestExecution!=null)throw new ApiError(409,"Clear the scoped test grant first.","AUTOMATION_TEST_SCOPE_CONFLICT");
+   const current=(await c.query(`UPDATE dbo."AutomationControl" SET "Mode"=$1,"RoutingEnabled"=$2,"InternalDispatchEnabled"=$2,"ExternalDispatchEnabled"=false,"HybridDispatchEnabled"=false,"CompletionEnabled"=false,"ApprovalReference"=$3,"ApprovedBy"=$4,"ExpiresAt"=$5,"TestExecution"=NULL,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1 RETURNING *`,[automatic?"AUTONOMOUS":"MANUAL",automatic,automatic?SIMPLE_ROUTINE_CONTROL:null,automatic?req.user.id:null,automatic?SIMPLE_CONTROL_EXPIRY:null])).rows[0];
+   await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","OldData","NewData") VALUES ($1,'USER','AUTOMATION_AUTOMATION_CONTROL','AUTOMATION',$2::jsonb,$3::jsonb)`,[req.user.id,JSON.stringify(previous),JSON.stringify(current)]);
+   return current;
+  });return res.json({control,automationMode:visibleMode(control),machineExecutionAvailable:executionEnabled()});
+ }
+ const mode=b.mode;
  if(!["MANUAL","SHADOW","ASSISTED","AUTONOMOUS"].includes(mode)||typeof b.internalDispatchEnabled!=="boolean")throw new ApiError(400,"Explicit mode and dispatch setting required.","VALIDATION_ERROR");
  const external=b.externalDispatchEnabled??false;
  if(typeof external!=="boolean")throw new ApiError(400,"Explicit external dispatch setting required.","VALIDATION_ERROR");
@@ -54,7 +72,7 @@ router.put("/control",async(req,res,next)=>{try{
  if(enabled){
   reference=typeof b.approvalReference==="string"?b.approvalReference.trim():"";
   expiry=new Date(b.expiresAt);
-  if(mode!=="AUTONOMOUS"||!executionEnabled()||!reference||isTestApproval(reference)||reference.length>500||typeof b.expiresAt!=="string"||!Number.isFinite(expiry.getTime())||expiry.getTime()<=Date.now()||expiry.getTime()>Date.now()+366*86400000)throw new ApiError(400,"Active approved internal dispatch policy, expiry and machine configuration required.","AUTOMATION_APPROVAL_REQUIRED");
+  if(mode!=="AUTONOMOUS"||!executionEnabled()||!reference||reference===SIMPLE_ROUTINE_CONTROL||isTestApproval(reference)||reference.length>500||typeof b.expiresAt!=="string"||!Number.isFinite(expiry.getTime())||expiry.getTime()<=Date.now()||expiry.getTime()>Date.now()+366*86400000)throw new ApiError(400,"Active approved internal dispatch policy, expiry and machine configuration required.","AUTOMATION_APPROVAL_REQUIRED");
  }
  const control=await withTransaction(req.user.id,async c=>{
   await c.query("SELECT pg_advisory_xact_lock(83731006)");
@@ -75,7 +93,7 @@ router.put("/control",async(req,res,next)=>{try{
    "ApprovedBy"=$4,"ExpiresAt"=$5,"Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() ${hasTestScope?', "TestExecution"=$10::jsonb':''} WHERE "Id"=1 RETURNING *`,[mode,b.internalDispatchEnabled,reference,enabled?req.user.id:null,expiry,external,routing,completion,hybrid,...(hasTestScope?[testGrant?JSON.stringify(testGrant):null]:[])])).rows[0];
   await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","OldData","NewData") VALUES ($1,'USER','AUTOMATION_AUTOMATION_CONTROL','AUTOMATION',$2::jsonb,$3::jsonb)`,[req.user.id,JSON.stringify(previous),JSON.stringify(current)]);
   return current;
- });res.json({control,machineExecutionAvailable:executionEnabled()});
+ });res.json({control,automationMode:visibleMode(control),machineExecutionAvailable:executionEnabled()});
 }catch(e){next(e);}});
 router.get("/jobs",async(_req,res,next)=>{try{
  res.set("Cache-Control","no-store");

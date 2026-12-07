@@ -1,3 +1,4 @@
+import { SIMPLE_ROUTINE_CONTROL } from "./automation-simple-control.js";
 import { ApiError } from "../errors.js";
 import { buildRoutingPlan,planningReason } from "./automation-routing-planning.js";
 import {scopeApproved} from "./automation-reusable-scope.js";
@@ -254,10 +255,20 @@ export async function completionDecision(c,id,{lock=false,detectorVersion=DEEPAI
 }
 export async function executeDecision(c,{job,actorId,control,detectorVersion=DEEPAI_SCREENING_VERSION}){
  const routing=job.TaskType==="ROUTING";
- const proposal=routing?await routingDecision(c,job.EntityId,{lock:true,detectorVersion}):await completionDecision(c,job.EntityId,{lock:true,detectorVersion});
+ const simple=control.ApprovalReference===SIMPLE_ROUTINE_CONTROL;
+ let proposal;
+ if(simple){
+  if(!routing)return {status:"HUMAN_REVIEW_REQUIRED",reason:"Routine automatic completion is not enabled."};
+  const r=await reportSource(c,job.EntityId,true);
+  if(!r||r.Status!=="PENDING_REVIEW"||r.AgentStatus!=="COMPLETED")return {status:"SUPERSEDED",reason:"Report no longer awaiting assessed routing."};
+  const m=await draftFor(c,job.EntityId,true);
+  if(!m||m.Status!=="DRAFT")return {status:"WAITING_DEPENDENCY",reason:"Awaiting maintenance request draft."};
+  proposal=await routineRoutingDecision(c,r,m,{lock:true});
+ }else proposal=routing?await routingDecision(c,job.EntityId,{lock:true,detectorVersion}):await completionDecision(c,job.EntityId,{lock:true,detectorVersion});
  const allowed=routing?["INTERNAL","PROCUREMENT","NO_ACTION","DUPLICATE"]:["COMPLETE","REWORK"];
  const candidate=(await c.query('SELECT 1 FROM dbo."AutomationWorkflowCandidates" WHERE task=$1 AND entity=$2 AND revision=$3',[job.TaskType,job.EntityId,job.RevisionKey])).rows[0];
  if(!candidate)return {status:"SUPERSEDED",reason:"Source revision changed; no action taken."};
+ if(simple&&(!proposal.simpleRoutine||proposal.action!=="INTERNAL"))return {status:"HUMAN_REVIEW_REQUIRED",reason:planningReason(proposal).slice(0,1000)};
  if(!allowed.includes(proposal.action))return {status:"HUMAN_REVIEW_REQUIRED",reason:planningReason(proposal).slice(0,1000)};
  if(control.TestOnly&&routing&&(!["INTERNAL","PROCUREMENT"].includes(proposal.action)||proposal.action==="PROCUREMENT"&&(config.procurementToEmails.length||config.procurementCcEmails.length)))return {status:"HUMAN_REVIEW_REQUIRED",reason:"Regression-only routing forbids incident dispositions and external email recipients."};
  if(routing&&["INTERNAL","PROCUREMENT"].includes(proposal.action)){

@@ -4,6 +4,7 @@ import { pool } from "../database.js";
 import { ApiError } from "../errors.js";
 import { dispatchPreview } from "./automation-dispatch-preview.js";
 import { assignWorkOrder } from "./work-order-assignment.js";
+import { simpleAutomatic,SIMPLE_ROUTINE_CONTROL } from "./automation-simple-control.js";
 import { activePolicy } from "./automation-policy-governance.js";
 import { reserveHybridCrew } from "./automation-hybrid-dispatch.js";
 import { dispatchExternal } from "./automation-external-dispatch.js";
@@ -38,15 +39,20 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
    const advice=await adviseJob(c,job,control.Mode);
    await finish(c,job,owner,attempt,advice.status==="SUPERSEDED"?"COMPLETED":advice.status,advice.reason.slice(0,1000));await c.query("COMMIT");return {status:advice.status};
   }
-  const matrix=control?.Mode==="AUTONOMOUS"?await activePolicy(c):null;
+  const simple=simpleAutomatic(control);
+  if(control?.ApprovalReference===SIMPLE_ROUTINE_CONTROL&&(!simple||job.TaskType==="COMPLETION")){
+   await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Simple routine execution is unavailable for this control or task.");
+   await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
+  }
+  const matrix=!simple&&control?.Mode==="AUTONOMOUS"?await activePolicy(c):null;
   const approved=!!matrix&&(!isTestApproval(matrix.ApprovalReference)||control.TestOnly===true)&&matrix.ApprovalReference===control.ApprovalReference&&new Date(matrix.ExpiresAt).getTime()>=new Date(control.ExpiresAt).getTime()&&control?.Mode==="AUTONOMOUS"&&control.active===true&&
    ["ADMIN","MAINTENANCE_SUPERVISOR"].includes(control.role)&&Date.parse(control.ExpiresAt)>Date.now();
-  if(approved&&((job.TaskType==="ROUTING"&&control.RoutingEnabled===true)||(job.TaskType==="COMPLETION"&&control.CompletionEnabled===true))&&await decisionSchemaReady(c)){
+  if((simple||approved)&&((job.TaskType==="ROUTING"&&control.RoutingEnabled===true)||(job.TaskType==="COMPLETION"&&control.CompletionEnabled===true))&&await decisionSchemaReady(c)){
    const decision=await executeDecision(c,{job,actorId:SYSTEM_ACTOR,control});
    await finish(c,job,owner,attempt,decision.status==="SUPERSEDED"?"COMPLETED":decision.status,decision.reason);
    await c.query("COMMIT");return {status:decision.status,executed:decision.executed===true,action:decision.action};
   }
-  const enabled=approved&&(control.InternalDispatchEnabled===true||control.ExternalDispatchEnabled===true||control.HybridDispatchEnabled===true);
+  const enabled=(simple||approved)&&(control.InternalDispatchEnabled===true||control.ExternalDispatchEnabled===true||control.HybridDispatchEnabled===true);
   if(!enabled||job.TaskType!=="DISPATCH"){
    const status=(await c.query('SELECT dbo."AutomationEvaluateWorkflowJob"($1,$2,$3) AS status',[job.Id,owner,attempt])).rows[0].status;
    await c.query("COMMIT");return {status};
@@ -58,6 +64,9 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   }
   const isInternal=order.ExecutionType==="INTERNAL";
   const isExternal=["AGENCY","CONTRACTOR","INDIVIDUAL","GROUP"].includes(order.ExecutionType)&&order.RouteType==="PROCUREMENT";
+  if(simple&&(!isInternal||order.RouteType!=="INTERNAL"||order.CreatedBy!==SYSTEM_ACTOR||Number(order.PlannedCrewSize)!==1)){
+   await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Only system-created single-worker routine orders are eligible.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
+  }
   if(control.TestOnly&&(!isInternal||order.RouteType!=="INTERNAL")){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Regression grant permits internal work orders only; external/hybrid delivery is blocked.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
   if(!(isInternal&&control.InternalDispatchEnabled===true||isExternal&&(control.ExternalDispatchEnabled===true||control.HybridDispatchEnabled===true))||!["INTERNAL","PROCUREMENT"].includes(order.RouteType)){
    await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","External and hybrid dispatch not enabled by this policy.");
@@ -77,6 +86,10 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   }
   const priorCrew=(await c.query('SELECT 1 FROM dbo."WorkOrderPeople" WHERE "WorkOrderId"=$1 LIMIT 1',[order.Id])).rows[0];
   if(priorCrew){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Existing crew records require review.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
+  if(simple){
+   const origin=(await c.query(`SELECT 1 FROM dbo."AuditLogs" WHERE "ActorUserId"=$1 AND "ActorType"='SYSTEM' AND "Action"='AUTOMATION_ROUTING_INTERNAL' AND "EntityType"='REPORT' AND "EntityId"=$2 AND "Metadata"->>'policyVersion'='S06_ROUTINE_POC' LIMIT 1`,[SYSTEM_ACTOR,order.ReportId])).rows[0];
+   if(!origin){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","No bounded routine routing record.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
+  }
   const preview=await dispatchPreview(c,order.Id);
   if(isExternal&&((preview.action==="RECOMMEND_EXTERNAL"&&control.ExternalDispatchEnabled===true)||(preview.action==="RECOMMEND_HYBRID"&&control.HybridDispatchEnabled===true))){
    let crew=[];
@@ -118,7 +131,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   const assigned=await assignWorkOrder(c,{id:order.Id,actorId:SYSTEM_ACTOR,allowReassign:false,body:{
    assignedPartyName:order.RouteType==="PROCUREMENT"&&order.AssignedPartyName?order.AssignedPartyName:(members.length===1?lead.FullName:refreshed.department?refreshed.department+" maintenance crew":"Internal maintenance crew"),
    responsibleLeadUserId:lead.Id,responsibleLeadName:lead.FullName,responsibleLeadContact:lead.Phone,responsibleLeadEmail:lead.Email,
-   reason:"Automation automatic internal dispatch; approval "+control.ApprovalReference
+   reason:simple?"Automatic routine internal dispatch":"Automation automatic internal dispatch; approval "+control.ApprovalReference
   }});
   for(const m of members.filter(m=>m.Id!==lead.Id))await createNotification(c,{userId:m.Id,type:"WORK_ORDER_ASSIGNED",title:"Work Order crew assignment",
    message:assigned.WorkOrderNo+" was assigned to your crew. Coordinate with the responsible lead.",
@@ -126,7 +139,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","OldData","NewData","Metadata")
    VALUES ($1,'SYSTEM','AUTOMATION_DISPATCH_INTERNAL','WORK_ORDER',$2,$3::jsonb,$4::jsonb,$5::jsonb)`,[
    SYSTEM_ACTOR,order.Id,JSON.stringify({status:order.Status}),JSON.stringify({status:assigned.Status,leadUserId:lead.Id,crewUserIds:ids}),
-   JSON.stringify({jobId:String(job.Id),revision:job.RevisionKey,approvalReference:control.ApprovalReference,approvedBy:control.ApprovedBy,policy:"DP-001"})]);
+   JSON.stringify({jobId:String(job.Id),revision:job.RevisionKey,approvalReference:control.ApprovalReference,approvedBy:control.ApprovedBy,policy:simple?"S08_ROUTINE_POC":"DP-001"})]);
   await finish(c,job,owner,attempt,"COMPLETED","Internal work assigned and crew capacity reserved.");
   await c.query("COMMIT");
   return {status:"COMPLETED",executed:true,workOrderId:order.Id};
