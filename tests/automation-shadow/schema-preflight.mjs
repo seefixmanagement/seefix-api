@@ -19,6 +19,11 @@ try{
   assert.equal(inventory.capabilities,0);
   assert.ok(Array.isArray(inventory.lanes));
   assert.ok(Array.isArray(inventory.safetyLast7Days));
+  assert.equal(inventory.observedEvidence.setup.activeBuildings,0);
+  assert.equal(inventory.observedEvidence.setup.activeLocations,0);
+  assert.equal(inventory.observedEvidence.reviewerAgreement.categoryComparable,0);
+  assert.equal(inventory.observedEvidence.independentAccuracyVerified,false);
+  assert.equal(inventory.observedEvidence.autonomousLifecycleVerified,false);
   // Exercise actual aggregate latency with a synthetic fixture row only.
   const inserted=(await c.query(`INSERT INTO dbo."SafetyEscalations"("ReportId","Signal","Fingerprint","CreatedAt")
    SELECT "Id",'REPORTER_TEXT','release-inventory-fixture',clock_timestamp() FROM dbo."Reports"

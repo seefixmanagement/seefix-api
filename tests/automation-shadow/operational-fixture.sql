@@ -30,3 +30,10 @@ ALTER TABLE dbo."WorkOrders" ADD COLUMN "CompletionSubmittedAt" timestamptz,ADD 
 CREATE TABLE dbo."ReportImages" ("Id" uuid DEFAULT gen_random_uuid() PRIMARY KEY,"ReportId" uuid,"CloudinaryAssetId" text,"PublicId" text,"Version" bigint,"CreatedAt" timestamptz DEFAULT now());
 CREATE TABLE dbo."WorkOrderImages" ("Id" uuid DEFAULT gen_random_uuid() PRIMARY KEY,"WorkOrderId" uuid,"ImageType" text,"CloudinaryAssetId" text,"PublicId" text,"Version" bigint,"CreatedAt" timestamptz DEFAULT now());
 CREATE TABLE dbo."ReportDuplicateCandidates" ("Id" uuid DEFAULT gen_random_uuid() PRIMARY KEY,"SourceReportId" uuid,"CandidateReportId" uuid,"Status" text);
+
+-- Historical evidence inventory uses these existing live-schema fields.
+-- They are fixture-only; no operational database migration is required.
+CREATE TABLE dbo."Buildings" ("Id" uuid PRIMARY KEY,"IsActive" boolean);
+CREATE TABLE dbo."FacilityLocations" ("Id" uuid PRIMARY KEY,"IsActive" boolean);
+ALTER TABLE dbo."Reports" ADD COLUMN "AiProcessingTimeMs" integer, ADD COLUMN "AiPromptVersion" text, ADD COLUMN "FinalCategory" text, ADD COLUMN "FinalUrgency" text, ADD COLUMN "ReviewedAt" timestamptz, ADD COLUMN "ReviewedBy" uuid;
+ALTER TABLE dbo."WorkOrders" ADD COLUMN "CompletionAiProcessingTimeMs" integer;
