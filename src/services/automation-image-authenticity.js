@@ -22,6 +22,10 @@ const POLL_MS=1000;
 let retryAt=0;
 export function detectorSettings(env=process.env){
  if(!authenticityEnforced(env))return null;
+ return approvedDetectorSettings(env);
+}
+// Advisory screening is separately authorized; enforcement OFF does not grant provider access.
+export function approvedDetectorSettings(env=process.env){
  if(env.DEEPAI_IMAGE_SCREENING_APPROVED!=="true")throw new ApiError(503,"DeepAI screening is not approved/configured.","IMAGE_SCREENING_UNAVAILABLE");
  const key=env.DEEPAI_API_KEY??"";
  if(typeof key!=="string"||key.length>512||/[\r\n]/.test(key))throw new ApiError(503,"Invalid DeepAI configuration.","IMAGE_SCREENING_UNAVAILABLE");
@@ -98,6 +102,26 @@ export function originalImageUrl(resource,cloudName=config.cloudinaryCloudName){
  if(segments.some(s=>!s||s==="."||s===".."))throw new ApiError(400,"Invalid image reference.","VALIDATION_ERROR");
  return "https://res.cloudinary.com/"+encodeURIComponent(cloudName)+"/image/upload/v"+Number(version)+"/"+segments.map(encodeURIComponent).join("/")+"."+format;
 }
+async function readOriginal(resource,url,digest,fetcher,deadline){
+ let bytes;
+ try{
+  deadline.throwIfAborted();
+  const response=await fetcher(url,{method:"GET",redirect:"error",signal:AbortSignal.any([deadline,AbortSignal.timeout(10000)])});
+  bytes=await readBounded(response,LIMIT);
+  if(bytes.length!==Number(resource.bytes))throw Error("Original size mismatch");
+ }catch{throw new ApiError(503,"Original image could not be verified. Retry or replace it.","IMAGE_SCREENING_UNAVAILABLE");}
+ if(digest&&sha(bytes)!==digest)throw new ApiError(409,"Uploaded original differs from the submitted image digest.","IMAGE_DIGEST_MISMATCH");
+ deadline.throwIfAborted();
+ return bytes;
+}
+// One owned, pending original; advisory verdict only. Never creates or binds an authenticity check.
+export async function previewImage(resource,digest,{env=process.env,fetcher=fetch,cloudName=config.cloudinaryCloudName,signal}={}){
+ if(typeof digest!=="string"||!/^[0-9a-f]{64}$/.test(digest))throw new ApiError(400,"Valid SHA-256 image digest required.","VALIDATION_ERROR");
+ const settings=approvedDetectorSettings(env);
+ const deadline=signal?AbortSignal.any([signal,AbortSignal.timeout(BATCH_BUDGET_MS)]):AbortSignal.timeout(BATCH_BUDGET_MS);
+ const bytes=await readOriginal(resource,originalImageUrl(resource,cloudName),digest,fetcher,deadline);
+ return detectImage(bytes,settings,{fetcher,signal:deadline});
+}
 export async function screenUploads(user,purpose,resources,{env=process.env,fetcher=fetch,q=query,cloudName=config.cloudinaryCloudName,declaredDigests=null,reviewOnly=false}={}){
  // Explicit human-review submissions never produce a trusted PASS record, even if the detector would pass.
  const settings=reviewOnly?null:detectorSettings(env);
@@ -110,15 +134,7 @@ export async function screenUploads(user,purpose,resources,{env=process.env,fetc
  const unavailable=()=>new ApiError(503,"Image screening unavailable. Retry later.","IMAGE_SCREENING_UNAVAILABLE");
  const checks=[];
  async function screen(i){
-  const r=resources[i];let bytes;
-  try{
-   deadline.throwIfAborted();
-   const response=await fetcher(urls[i],{method:"GET",redirect:"error",signal:AbortSignal.any([deadline,AbortSignal.timeout(10000)])});
-   bytes=await readBounded(response,LIMIT);
-   if(bytes.length!==Number(r.bytes))throw Error("Original size mismatch");
-  }catch{throw new ApiError(503,"Original image could not be verified. Retry or replace it.","IMAGE_SCREENING_UNAVAILABLE");}
-  if(declaredDigests&&sha(bytes)!==declaredDigests[i])throw new ApiError(409,"Uploaded original differs from the submitted image digest.","IMAGE_DIGEST_MISMATCH");
-  deadline.throwIfAborted();
+  const bytes=await readOriginal(resources[i],urls[i],declaredDigests?.[i],fetcher,deadline);
   if(reviewOnly){imageMime(bytes);try{await inspectImageQuality(bytes);}catch{throw new ApiError(415,"Image cannot be decoded safely. Choose a different original photo.","INVALID_IMAGE_QUALITY");}return null;}
   return detectImage(bytes,settings,{fetcher,signal:deadline});
  }

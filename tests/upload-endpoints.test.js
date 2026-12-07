@@ -25,6 +25,7 @@ const { v2: cloudinary } = await import("cloudinary");
 const { ownerTag, purposeTag, PENDING_TAG } = await import("../src/direct-uploads.js");
 
 const USERS = {
+  otherWorker: { id: "66666666-6666-4666-8666-666666666666", role: "WORKER" },
   reporter: { id: "11111111-1111-4111-8111-111111111111", role: "REPORTER" },
   worker: { id: "22222222-2222-4222-8222-222222222222", role: "WORKER" },
   procurement: { id: "33333333-3333-4333-8333-333333333333", role: "PROCUREMENT" },
@@ -75,6 +76,7 @@ async function run(sql, params = [], tx = null) {
     tx.pending.push(...params.filter(isAssetId));
     return { rows: [{ Id: "doc-row" }], rowCount: 1 };
   }
+  if(sql.includes('INSERT INTO "dbo"."RateLimitBuckets"'))return {rows:[{Count:1,ResetIn:600}],rowCount:1};
   if(sql.includes('INSERT INTO dbo."ImageAuthenticityChecks"'))return {rows:[{Id:"1"}],rowCount:1};
   if (/^\s*(INSERT|UPDATE)/.test(sql)) {
     return {
@@ -247,5 +249,38 @@ test("explicit human evidence review validates bytes, marks notes, and never bin
   assert.ok(writes.some(x=>x.sql.includes('INSERT INTO "dbo"."Reports"')&&x.params.some(v=>typeof v==="string"&&v.startsWith("[EVIDENCE REVIEW REQUIRED"))));
   assert.ok(writes.some(x=>x.sql.includes('UPDATE "dbo"."WorkOrders" SET "Status"=')&&x.params.some(v=>typeof v==="string"&&v.startsWith("[EVIDENCE REVIEW REQUIRED"))));
   const invalid=await postJson("/api/reports",USERS.reporter,{imagePublicIds:[report],description:"Invalid flag",evidenceReviewRequested:"yes"});assert.equal(invalid.status,400);
+ }finally{globalThis.fetch=previous;process.env.IMAGE_AUTHENTICITY_ENABLED="off";delete process.env.DEEPAI_IMAGE_SCREENING_APPROVED;}
+});
+
+test("work-order screening preview requires approval, correct role, assigned lead and exact original; never binds or changes work order",async()=>{
+ const path="/api/work-orders/"+WORK_ORDER+"/completion-screening",digest=createHash("sha256").update(fixturePhoto).digest("hex");
+ const id=directUpload("seefix/work-orders/preview",USERS.worker,"completion-image");
+ const foreign=directUpload("seefix/work-orders/foreign-preview",USERS.otherWorker,"completion-image");
+ const body={publicId:id,sha256:digest,approvedImageTransfer:true};
+ const previous=globalThis.fetch;let providerCalls=0;let verdict="Real";
+ globalThis.fetch=async(url,opts)=>{
+  if(String(url).startsWith("https://res.cloudinary.com/demo/image/upload/v123/"))return new Response(fixturePhoto);
+  if(url==="https://api.deepai.org/ai-image-detector-upload"){providerCalls++;return Response.json({id:"preview-job"});}
+  if(url==="https://api.deepai.org/ai-image-detector-query")return Response.json({id:"preview-job",status:"done",result:10,result_details:{is_valid:true,final_result:verdict,final_label_confidence:90}});
+  return previous(url,opts);
+ };
+ try{
+  process.env.IMAGE_AUTHENTICITY_ENABLED="off";process.env.DEEPAI_IMAGE_SCREENING_APPROVED="false";
+  assert.equal((await postJson(path,USERS.worker,body)).status,503);
+  process.env.DEEPAI_IMAGE_SCREENING_APPROVED="true";
+  assert.equal((await postJson(path,USERS.reporter,body)).status,403);
+  assert.equal((await postJson(path,USERS.otherWorker,body)).status,403);
+  assert.equal((await postJson(path,USERS.worker,{...body,approvedImageTransfer:false})).status,400);
+  assert.equal((await postJson(path,USERS.worker,{...body,publicId:foreign})).status,403);
+  assert.equal((await postJson(path,USERS.worker,{...body,sha256:"a".repeat(64)})).status,409);
+  assert.equal(providerCalls,0);
+  const start=db.statements.length;
+  const good=await postJson(path,USERS.worker,body);
+  assert.equal(good.status,200,await good.clone().text());
+  const response=await good.json();assert.equal(response.advisoryOnly,true);assert.equal(response.screening.status,"PASS");assert.equal(response.screening.sha256,digest);
+  verdict="AI-generated";
+  const rejected=await postJson(path,USERS.worker,body);assert.equal(rejected.status,200);assert.equal((await rejected.json()).screening.status,"SUSPECTED_SYNTHETIC");
+  assert.equal(providerCalls,2);assert.ok(!db.attached.has(id));
+  assert.ok(!db.statements.slice(start).some(x=>/INSERT INTO dbo\."ImageAuthenticityChecks"|UPDATE "dbo"\."WorkOrders"|INSERT INTO "dbo"\."WorkOrderImages"/.test(x.sql)));
  }finally{globalThis.fetch=previous;process.env.IMAGE_AUTHENTICITY_ENABLED="off";delete process.env.DEEPAI_IMAGE_SCREENING_APPROVED;}
 });

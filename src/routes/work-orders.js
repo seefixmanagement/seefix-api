@@ -1,5 +1,6 @@
 import { getHybridPlan,saveHybridPlan,resetExternalDispatch } from "../services/automation-hybrid-dispatch.js";
-import { screenUploads, bindImageChecks } from "../services/automation-image-authenticity.js";
+import { screenUploads, bindImageChecks, previewImage, approvedDetectorSettings } from "../services/automation-image-authenticity.js";
+import { hitSharedBucket } from "../security/rate-limit.js";
 import { reviewRequested, reviewNotes } from "../services/image-quality.js";
 import { createHash } from "node:crypto";
 import { Router } from "express";
@@ -354,6 +355,30 @@ router.post("/:id/materials", WORK_ROLES, async (req, res, next) => {
   } catch (e) {
     next(e);
   }
+});
+// Same authorization and state as completion. JSON references avoid the platform body limit.
+router.post("/:id/completion-screening", WORK_ROLES, async(req,res,next)=>{
+ try{
+  res.set("Cache-Control","no-store");
+  const wo=await assertWorkAccess(req.params.id,req.user);
+  if(wo.Status!=="IN_PROGRESS")throw new ApiError(409,"Completion screening requires an IN_PROGRESS Work Order.","INVALID_WORK_ORDER_STATE");
+  const {publicId,sha256,approvedImageTransfer}=req.body??{};
+  if(approvedImageTransfer!==true)throw new ApiError(400,"Explicit third-party image transfer approval is required.","IMAGE_TRANSFER_APPROVAL_REQUIRED");
+  if(typeof publicId!=="string"||!publicId.trim()||publicId.length>255||typeof sha256!=="string"||!/^[0-9a-f]{64}$/.test(sha256))throw new ApiError(400,"Valid upload reference and SHA-256 digest required.","VALIDATION_ERROR");
+  approvedDetectorSettings();
+  // Shared limits across API instances; fail closed if the counter cannot be recorded.
+  for(const [key,max] of [["completion-screening:user:"+req.user.id,20],["completion-screening:global",120]]){
+   const bucket=await hitSharedBucket(key,600);
+   if(bucket.count>max){const e=new ApiError(429,"Too many screening requests. Retry later.","RATE_LIMITED");e.retryAfter=Math.max(1,Math.ceil(bucket.resetIn));throw e;}
+  }
+  const [resource]=await claimUploads(req.user,"completion-image",[publicId],{max:1});
+  const controller=new AbortController(),cancel=()=>{if(!res.writableEnded)controller.abort();};
+  res.once("close",cancel);
+  try{
+   const result=await previewImage(resource,sha256,{signal:controller.signal});
+   if(!controller.signal.aborted)res.json({screening:result,advisoryOnly:true});
+  }finally{res.removeListener("close",cancel);}
+ }catch(e){next(e);}
 });
 router.post(
   "/:id/completion",
