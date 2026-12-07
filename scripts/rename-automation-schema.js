@@ -56,7 +56,11 @@ const triggerRows = async c => (await c.query("SELECT tr.tgname AS name,cl.relna
 const routineRows = async c => (await c.query("SELECT p.oid,p.proname AS name,p.prokind::text AS kind,pg_get_function_identity_arguments(p.oid) AS args,pg_get_functiondef(p.oid) AS definition FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='dbo' AND p.prokind IN ('f','p') ORDER BY p.proname,p.oid")).rows;
 
 export async function legacyAutomationObjects(c) {
-  const [relations,constraints,triggers,routines]=await Promise.all([relationRows(c),constraintRows(c),triggerRows(c),routineRows(c)]);
+  // A single pg.Client must not run overlapping queries (pg 9 removes that behavior).
+  const relations=await relationRows(c);
+  const constraints=await constraintRows(c);
+  const triggers=await triggerRows(c);
+  const routines=await routineRows(c);
   return [
     ...relations.filter(r=>isOld(r.name)).map(r=>"relation:"+r.name),
     ...constraints.filter(r=>isOld(r.name)).map(r=>"constraint:"+r.parent+"."+r.name),

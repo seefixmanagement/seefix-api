@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: erwin-io/seefix-agents-rust
-          ref: 00f069dd935c99450360dc7a35d6533dd4c25aee
+          ref: cc534db4fef2b21c3eb2cf0e6ca02a3aedc222b0
           path: .ci-rust
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -39,7 +39,7 @@ jobs:
       matrix:
         include:
           - repository: seefixmanagement/seefix-web-admin
-            ref: 2ce2cb61f9ebae286ccfafbd36209e16537ac235
+            ref: 20cade84c79c5ee03cabee229c7853e3c39c282e
           - repository: seefixmanagement/seefix-mobile-reporter
             ref: c5604560c618cf27092c7236285ca4b9fb6a3207
     steps:

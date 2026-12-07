@@ -5,6 +5,13 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/full-regression.yml'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/run-autonomous-lifecycle.js'
+      - 'tests/run-autonomous-lifecycle.test.js'
+      - 'scripts/verify-release-readiness.js'
+      - 'scripts/rename-automation-schema.js'
+      - 'tests/release-readiness.test.js'
       - 'src/services/automation-reusable-scope.js'
       - 'src/services/automation-test-scope.js'
       - 'db/migrations/2026-12-07-automation-regression-scope.sql'
