@@ -49,9 +49,10 @@ const execute=async(type,id)=>executeWorkflowJob(await claim(type,id));
 // S10 uses the actual API control routes and the existing durable executor.
 const {default:workflowRouter}=await import("../src/routes/automation-workflow.js");
 const {default:policyRouter}=await import("../src/routes/automation-policies.js");
+const {default:decisionRouter}=await import("../src/routes/automation-decisions.js");
 const {signAccessToken}=await import("../src/middleware/auth.js");
 const {errorHandler}=await import("../src/middleware/errors.js");
-const app=express();app.use(express.json());app.use("/workflow",workflowRouter);app.use("/policies",policyRouter);app.use(errorHandler);
+const app=express();app.use(express.json());app.use("/workflow",workflowRouter);app.use("/policies",policyRouter);app.use("/decisions",decisionRouter);app.use(errorHandler);
 const server=app.listen(0,"127.0.0.1");await once(server,"listening");
 const call=async(method,path,body,actor=sup)=>{
  const r=await fetch("http://127.0.0.1:"+server.address().port+path,{method,headers:{"Content-Type":"application/json",Authorization:"Bearer "+signAccessToken({id:actor,role:actor===sup?"MAINTENANCE_SUPERVISOR":"WORKER",email:"fixture@example.invalid"},0)},...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -63,6 +64,7 @@ try{
  assert.equal((await call("POST","/policies/approvals",{})).http,410);
  assert.equal((await call("POST","/policies/approvals/1/activate",{})).http,410);
  assert.equal((await call("POST","/policies/capabilities",{})).http,410);
+ assert.equal((await call("POST","/decisions/completion-policies",{})).http,410);
  assert.equal((await call("GET","/policies")).http,200);
  assert.equal((await call("PUT","/workflow/control",{mode:"AUTOMATIC"},"10000000-0000-0000-0000-000000000001")).http,403);
  await query('ALTER TABLE dbo."DamageCategories" ADD COLUMN "RequiresMaintenanceReview" boolean');
