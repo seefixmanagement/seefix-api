@@ -7,7 +7,7 @@ import { requireAuth,requireRoles } from "../middleware/auth.js";
 import { SIMPLE_ROUTINE_CONTROL,SIMPLE_CONTROL_EXPIRY,visibleMode } from "../services/automation-simple-control.js";
 import { activePolicy } from "../services/automation-policy-governance.js";
 import { executeWorkflowJob } from "../services/automation-workflow-execution.js";
-import {validateTestGrant,isTestApproval,isTestReport,testReportIdentity} from "../services/automation-test-scope.js";
+import {validateTestGrant,isTestReport,testReportIdentity} from "../services/automation-test-scope.js";
 const router=Router();
 const digest=v=>createHash("sha256").update(v).digest();
 export function executionEnabled(env=process.env){return env.AUTOMATION_EXECUTION_ENABLED==="on"&&typeof env.AUTOMATION_EXECUTION_KEY==="string"&&env.AUTOMATION_EXECUTION_KEY.length>=32;}
@@ -68,15 +68,10 @@ router.put("/control",async(req,res,next)=>{try{
   if(mode!=="SHADOW"||enabled||req.user.role!=="ADMIN"||!executionEnabled())throw new ApiError(400,"Scoped regression requires an Admin, SHADOW mode, all global paths off and machine configuration.","AUTOMATION_APPROVAL_REQUIRED");
   try{testGrant=validateTestGrant(b.testExecution);}catch(e){throw new ApiError(400,e.message,"VALIDATION_ERROR");}
  }
- let reference=null,expiry=null;
- if(enabled){
-  reference=typeof b.approvalReference==="string"?b.approvalReference.trim():"";
-  expiry=new Date(b.expiresAt);
-  if(mode!=="AUTONOMOUS"||!executionEnabled()||!reference||reference===SIMPLE_ROUTINE_CONTROL||isTestApproval(reference)||reference.length>500||typeof b.expiresAt!=="string"||!Number.isFinite(expiry.getTime())||expiry.getTime()<=Date.now()||expiry.getTime()>Date.now()+366*86400000)throw new ApiError(400,"Active approved internal dispatch policy, expiry and machine configuration required.","AUTOMATION_APPROVAL_REQUIRED");
- }
+ if(enabled||mode==="AUTONOMOUS")throw new ApiError(400,"Legacy global automation is retired. Use AUTOMATIC or MANUAL.","AUTOMATION_MODE_RETIRED");
+ const reference=null,expiry=null;
  const control=await withTransaction(req.user.id,async c=>{
   await c.query("SELECT pg_advisory_xact_lock(83731006)");
-  if(enabled){const policy=await activePolicy(c);if(!policy||policy.ApprovalReference!==reference||expiry.getTime()>new Date(policy.ExpiresAt).getTime())throw new ApiError(409,"Activate the exact approved matrix and use its reference and expiry.","AUTOMATION_POLICY_NOT_APPROVED");}
   const previous=(await c.query('SELECT * FROM dbo."AutomationControl" WHERE "Id"=1 FOR UPDATE')).rows[0];
   const hasTestScope=Object.hasOwn(previous??{},"TestExecution");
   if(clearId!==undefined&&(!hasTestScope||previous.TestExecution?.grantId!==clearId.toLowerCase()))throw new ApiError(409,"Regression grant changed; no control modification made.","AUTOMATION_TEST_SCOPE_CONFLICT");

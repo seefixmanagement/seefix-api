@@ -89,7 +89,7 @@ export async function inspectAutomation(c){
     await c.query("SET LOCAL statement_timeout='15s'");
     const missingBase=await missingColumns(c,base);
     const missingAutomation=await missingColumns(c,added);
-    const requiredFunctions=[`dbo."AutomationRunShadowOnce"()`,`dbo."AutomationClaimWorkflowJob"(text,integer)`,`dbo."AutomationWorkflowAgeRank"(timestamp with time zone,timestamp with time zone)`,`dbo."AutomationFinishWorkflowJob"(bigint,text,integer,text,text)`,`dbo."AutomationDiscoverWorkflowJobs"()`,`dbo."AutomationEvaluateWorkflowJob"(bigint,text,integer)`,`dbo."AutomationCompletionRevision"(uuid)`,`dbo."AutomationPublicKnowledgeReferences"(text)`,`dbo."AutomationVerifiedHistoricalReferenceCount"(text)`];
+    const requiredFunctions=[`dbo."AutomationClaimWorkflowJob"(text,integer)`,`dbo."AutomationWorkflowAgeRank"(timestamp with time zone,timestamp with time zone)`,`dbo."AutomationFinishWorkflowJob"(bigint,text,integer,text,text)`,`dbo."AutomationDiscoverWorkflowJobs"()`,`dbo."AutomationCompletionRevision"(uuid)`,`dbo."AutomationPublicKnowledgeReferences"(text)`,`dbo."AutomationVerifiedHistoricalReferenceCount"(text)`];
     const f=await c.query("SELECT name FROM unnest($1::text[]) AS n(name) WHERE to_regprocedure(name) IS NULL",[requiredFunctions]);
     const result={baseCompatible:missingBase.length===0,missingBase,missingAutomation,missingFunctions:f.rows.map(x=>x.name),legacyObjects:await legacyAutomationObjects(c),manifestMigrations:migrations.length};
     await c.query("ROLLBACK");return result;

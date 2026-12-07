@@ -1,0 +1,7 @@
+# S10 — retired automation dependencies
+
+The deployed design uses one protected API transaction executor and one durable queue. The old Worker startup job and its configuration are retired. MANUAL, historical SHADOW/ASSISTED, and invalid/stale legacy global controls never execute ordinary business changes. The only ordinary automatic mode is the S08 routine control. Scoped regression grants are retained as an explicitly isolated compatibility path for marked test accounts, not ordinary campus work. External/hybrid automated assignment is removed from the executor; manual procurement, existing external delivery/acknowledgment records, overrides and qualified signoff remain supported.
+
+Legacy policy authoring/activation HTTP endpoints now return 410; read/revoke compatibility is retained for existing clients and historical records. The existing scoped test bootstrap invokes guarded policy services directly; policy tables and routines remain available for historical/scoped data. The old SQL evaluator and shadow routine are no longer runtime prerequisites, but historical migration replay still validates them. No migration, trigger, table or live row is deleted. S11 must update the Windows Worker before removing old configuration from the machine.
+
+Retired global-execution tests must verify the replacement control or remain historical evidence, rather than treating removed external/hybrid/global activation as a required live path. Existing manual and safety contracts remain. S10 does not enable production automation or start deployment.
