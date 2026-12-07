@@ -20,7 +20,8 @@
     "regression:reports": "node scripts/run-report-regression.js",
     "regression:autonomous": "node scripts/run-scoped-regression.js",
     "regression:bootstrap": "node scripts/bootstrap-demo.js",
-    "regression:full": "node scripts/run-full-regression.js"
+    "regression:full": "node scripts/run-full-regression.js",
+    "regression:lifecycle": "node scripts/run-autonomous-lifecycle.js"
   },
   "dependencies": {
     "@vercel/functions": "^3.9.11",
