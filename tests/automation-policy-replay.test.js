@@ -18,3 +18,19 @@ test("unlabeled data never claims agreement; duplicate names rejected",()=>{
  assert.throws(()=>replayCases([{name:"x",phase:"WORKFLOW",facts:{}},{name:"x",phase:"WORKFLOW",facts:{}}]),/Unique/);
  assert.throws(()=>replayCases([{name:"x",phase:"WORKFLOW",facts:{},expectedAction:42}]),/expectedAction/);
 });
+
+
+test("replay de-identified recorded test-account shadow decisions without inventing human labels",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const fixture=JSON.parse(await readFile(new URL("../docs/automation-observed-shadow-replay.json",import.meta.url),"utf8"));
+ assert.equal(fixture.kind,"RECORDED_TEST_ACCOUNT_SHADOW_REPLAY");
+ const report=replayCases(fixture.cases.map(({name,phase,facts})=>({name,phase,facts})));
+ assert.equal(report.labeled,0);assert.equal(report.agreementRate,null);
+ assert.equal(report.count,6);
+ for(const [i,entry] of report.results.entries()){
+  assert.equal(entry.policyVersion,fixture.cases[i].recordedPolicyVersion);
+  assert.equal(entry.action,fixture.cases[i].recordedAction);
+  assert.equal(entry.executionAllowed,false);
+ }
+ assert.equal(fixture.cases.filter(c=>c.laterHumanRoute!==null).length,3);
+});

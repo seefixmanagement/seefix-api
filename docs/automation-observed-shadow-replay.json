@@ -1,0 +1,82 @@
+{
+  "kind": "RECORDED_TEST_ACCOUNT_SHADOW_REPLAY",
+  "capturedDate": "2026-12-08",
+  "provenance": "De-identified projection of stored workflow facts and original shadow advice for the designated demo reporter. No report IDs, free text, images, user IDs or credentials.",
+  "limitation": "Recorded actions are model/system history, not independent ground-truth labels. Later human routing decisions are distinct from earlier abstentions. No institutional policy approval or autonomous execution certified.",
+  "cases": [
+    {
+      "name": "historical-shadow-01",
+      "phase": "ROUTING",
+      "facts": {
+        "requestReady": true,
+        "facilityIssue": true,
+        "assessmentComplete": true,
+        "safetyReviewRequired": true
+      },
+      "recordedAction": "HUMAN_REVIEW",
+      "recordedPolicyVersion": "uclm-maintenance-draft-1",
+      "laterHumanRoute": null
+    },
+    {
+      "name": "historical-shadow-02",
+      "phase": "ROUTING",
+      "facts": {
+        "requestReady": false,
+        "facilityIssue": true,
+        "assessmentComplete": true,
+        "safetyReviewRequired": true
+      },
+      "recordedAction": "HUMAN_REVIEW",
+      "recordedPolicyVersion": "uclm-maintenance-draft-1",
+      "laterHumanRoute": "NO_ACTION"
+    },
+    {
+      "name": "historical-shadow-03",
+      "phase": "ROUTING",
+      "facts": {
+        "requestReady": true,
+        "facilityIssue": true,
+        "assessmentComplete": true,
+        "safetyReviewRequired": true
+      },
+      "recordedAction": "HUMAN_REVIEW",
+      "recordedPolicyVersion": "uclm-maintenance-draft-1",
+      "laterHumanRoute": "NO_ACTION"
+    },
+    {
+      "name": "historical-shadow-04",
+      "phase": "ROUTING",
+      "facts": {
+        "requestReady": true,
+        "facilityIssue": true,
+        "assessmentComplete": true,
+        "safetyReviewRequired": true
+      },
+      "recordedAction": "HUMAN_REVIEW",
+      "recordedPolicyVersion": "uclm-maintenance-draft-1",
+      "laterHumanRoute": "INTERNAL"
+    },
+    {
+      "name": "historical-shadow-05",
+      "phase": "DISPATCH",
+      "facts": {
+        "executionKind": "INTERNAL",
+        "workOrderPending": true
+      },
+      "recordedAction": "HUMAN_REVIEW",
+      "recordedPolicyVersion": "uclm-maintenance-draft-1",
+      "laterHumanRoute": null
+    },
+    {
+      "name": "historical-shadow-06",
+      "phase": "COMPLETION",
+      "facts": {
+        "assessmentComplete": true,
+        "completionSubmitted": true
+      },
+      "recordedAction": "HUMAN_REVIEW",
+      "recordedPolicyVersion": "uclm-maintenance-draft-1",
+      "laterHumanRoute": null
+    }
+  ]
+}
