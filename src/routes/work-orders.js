@@ -1,3 +1,4 @@
+import { activeInspectionForUser } from "../services/qualified-inspection.js";
 import { getHybridPlan,saveHybridPlan,resetExternalDispatch } from "../services/automation-hybrid-dispatch.js";
 import { screenUploads, bindImageChecks, previewImage, approvedDetectorSettings } from "../services/automation-image-authenticity.js";
 import { hitSharedBucket } from "../security/rate-limit.js";
@@ -285,8 +286,10 @@ router.post("/:id/people", WORK_ROLES, async (req, res, next) => {
     const name = String(req.body?.fullName || "").trim();
     if (!name)
       throw new ApiError(400, "fullName is required.", "VALIDATION_ERROR");
-    const r = await withTransaction(req.user.id, (c) =>
-      c.query(
+    const r = await withTransaction(req.user.id, async (c) => {
+      await c.query("SELECT pg_advisory_xact_lock(83731006)");
+      if(await activeInspectionForUser(c,req.body?.userId))throw new ApiError(409,"Selected crew member has an active inspection assignment.","INSPECTION_CAPACITY_RESERVED");
+      return c.query(
         `INSERT INTO "dbo"."WorkOrderPeople" ("WorkOrderId","UserId","FullName","RoleOrTrade","Contact","IsLead","Notes") VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
         [
           req.params.id,
@@ -297,8 +300,8 @@ router.post("/:id/people", WORK_ROLES, async (req, res, next) => {
           Boolean(req.body?.isLead),
           req.body?.notes || null,
         ],
-      ),
-    );
+      );
+    });
     res.status(201).json({ person: r.rows[0] });
   } catch (e) {
     next(e);
