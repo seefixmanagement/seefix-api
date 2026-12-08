@@ -112,6 +112,8 @@ router.get("/automation/action-exceptions", MAINTENANCE_ANY, async (req,res,next
     const ready=(await query(`SELECT to_regclass('dbo."AutomationWorkflowCandidates"') IS NOT NULL
       AND to_regclass('dbo."AutomationWorkflowJobs"') IS NOT NULL AS ready`)).rows[0]?.ready===true;
     if(!ready)return res.json({available:false,items:[]});
+    const inspectionReady=(await query(`SELECT to_regclass('dbo."InspectionAssignments"') IS NOT NULL AS ready`)).rows[0]?.ready===true;
+    const inspectionFilter=inspectionReady?`AND NOT (j."TaskType"='ROUTING' AND j."Status"='HUMAN_REVIEW_REQUIRED' AND COALESCE(j."LastReason",'') IN ('Qualified inspection assigned; awaiting findings.','Qualified inspection already assigned; awaiting findings.','Qualified inspector assigned. Await inspection findings and human repair authorization.') AND EXISTS(SELECT 1 FROM dbo."InspectionAssignments" i JOIN dbo."Reports" r ON r."Id"=i."ReportId" WHERE i."ReportId"=j."EntityId" AND i."Status"='ASSIGNED' AND r."Status"='PENDING_REVIEW' AND i."SourceRevision"=dbo."AutomationRoutingRevision"(i."ReportId")))`:'';
     const result=await query(`SELECT a."EntityType",a."EntityId",a."ActionType",j."Status",j."LastReason"
       FROM dbo."v_MaintenanceActionCenter" a
       JOIN dbo."AutomationWorkflowCandidates" c ON c.entity=a."EntityId" AND c.task=CASE
@@ -122,6 +124,7 @@ router.get("/automation/action-exceptions", MAINTENANCE_ANY, async (req,res,next
       JOIN dbo."AutomationWorkflowJobs" j ON j."EntityId"=c.entity AND j."TaskType"=c.task AND j."RevisionKey"=c.revision
       WHERE (a."AssignedRole"=$1 OR $1 IN ('MAINTENANCE_SUPERVISOR','ADMIN'))
       AND j."Status" IN ('HUMAN_REVIEW_REQUIRED','WAITING_DEPENDENCY','FAILED','RETRY_SCHEDULED')
+      ${inspectionFilter}
       ORDER BY a."PriorityScore" DESC NULLS LAST,a."ActionCreatedAt",a."EntityId",a."ActionType"`,[req.user.role]);
     res.json({available:true,items:result.rows});
   } catch(error){next(error);}
