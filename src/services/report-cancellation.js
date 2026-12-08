@@ -1,4 +1,5 @@
 import { withTransaction } from "../database.js";
+import { closeReportInspection } from "./qualified-inspection.js";
 import { ApiError } from "../errors.js";
 import { createNotification } from "./notifications.js";
 
@@ -35,6 +36,7 @@ export function validateCancellationReason(input) {
 
 async function performCancel(reportId, user, reason) {
   return withTransaction(user.id, async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock(83731006)");
     // Same parent row lock is used by Maintenance Review and Agent completion.
     // This serializes the actual decision against both workflows.
     const found = await client.query(
@@ -96,6 +98,7 @@ async function performCancel(reportId, user, reason) {
       );
     }
 
+    await closeReportInspection(client,reportId,user.id,"Reporter cancelled the report.");
     const changed = await client.query(
       `UPDATE "dbo"."Reports" SET "Status"='CANCELLED'
          WHERE "Id"=$1 AND "Status" IN ('SUBMITTED','PENDING_REVIEW')
