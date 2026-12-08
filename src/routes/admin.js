@@ -54,6 +54,20 @@ router.get("/users", cachedGet({ domains: ["users"] }), async (req, res, next) =
   }
 });
 
+// One uncached aggregate for the Users page, not a request per worker.
+router.get("/users/skill-status", async (_req,res,next)=>{
+  try {
+    res.set("Cache-Control","no-store");
+    const ready=(await query(`SELECT to_regclass('dbo."WorkerQualifications"') IS NOT NULL AS ready`)).rows[0]?.ready===true;
+    if(!ready)return res.json({available:false,items:[]});
+    const result=await query(`SELECT u."Id" AS "userId",count(q."SkillId")::int AS "savedSkillCount"
+      FROM dbo."Users" u LEFT JOIN dbo."WorkerQualifications" q ON q."UserId"=u."Id"
+      WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')
+      GROUP BY u."Id"`);
+    res.json({available:true,items:result.rows});
+  }catch(error){next(error);}
+});
+
 router.post('/users', async (req, res, next) => {
   try {
     const fullName = String(req.body?.fullName || '').trim();
