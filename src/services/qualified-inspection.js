@@ -60,6 +60,20 @@ async function cancel(c,row,actor,reason,system=false){
  }
  return updated;
 }
+// Called inside the fenced workflow transaction before any repair action.
+export async function inspectionRoutingHold(c,{reportId,actorId}){
+ if(!await inspectionSchemaReady(c))return null;
+ const {r}=await source(c,reportId);
+ if(!r)return null;
+ const row=(await c.query(`SELECT * FROM dbo."InspectionAssignments" WHERE "ReportId"=$1 ORDER BY "CreatedAt" DESC,"Id" DESC LIMIT 1 FOR UPDATE`,[reportId])).rows[0];
+ if(!row)return null;
+ if(row.Status==="ASSIGNED"&&row.SourceRevision!==r.SourceRevision){
+  await cancel(c,row,actorId,"Report assessment or draft changed; the previous inspection is no longer current.",true);
+  return null;
+ }
+ if(row.SourceRevision!==r.SourceRevision)return null;
+ return {status:"HUMAN_REVIEW_REQUIRED",reason:row.Status==="ASSIGNED"?"Qualified inspection assigned; awaiting findings.":row.Status==="SUBMITTED"?"Inspection findings submitted; supervisor review required.":"Inspection cancelled; supervisor review required."};
+}
 export async function tryInspectionAssignment(c,{reportId,actorId}){
  if(!await inspectionSchemaReady(c))return null;
  const {r,m}=await source(c,reportId),cats=inspectionEvidence(r,m);
@@ -96,7 +110,8 @@ export async function finishInspection(c,id,user,body){
  const {r,m}=await source(c,id);
  const row=(await c.query(`SELECT * FROM dbo."InspectionAssignments" WHERE "ReportId"=$1 AND "Id"=$2 FOR UPDATE`,[id,body.inspectionId])).rows[0];
  const actor=(await c.query(`SELECT "Id","Role","IsActive" FROM dbo."Users" WHERE "Id"=$1 FOR SHARE`,[user.id])).rows[0];
- if(!actor?.IsActive||!row||row.Status!=="ASSIGNED")fail("Current inspection assignment required.");
+ if(!actor?.IsActive||!row||(!["ADMIN","MAINTENANCE_SUPERVISOR"].includes(actor.Role)&&row.AssignedUserId!==user.id))fail("Inspection assignment not found.",404);
+ if(row.Status!=="ASSIGNED")fail("Current inspection assignment required.");
  if(body.action==="cancel"){
   if(!["ADMIN","MAINTENANCE_SUPERVISOR"].includes(actor.Role))fail("Supervisor authorization required.",403);
   const reason=clean(body.findings,2000);if(!reason)fail("Cancellation reason required.",400);
