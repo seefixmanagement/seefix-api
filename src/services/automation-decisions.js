@@ -171,7 +171,7 @@ export async function routingDecision(c,id,{lock=false,detectorVersion=DEEPAI_SC
   body={decisionReason:"Approved capability "+cap.Id+": "+cap.ScopeReference,notes:"Automation scope: "+(e?.EvidenceReference??"exact approved scope")};
  }
  const decision=evaluatePolicy("ROUTING",facts);
- return {...decision,body:{...body,decision:decision.action},sourceRevision:r.SourceRevision,evidence:e,planning};
+ return {...decision,body:{...body,decision:decision.action},sourceRevision:r.SourceRevision,evidence:e,planning,capabilityId:cap?.Id??null,policyApprovalId:matrix.Id};
 }
 export async function createCompletionPolicy(c,actor,b){
  await supervisor(c,actor);
@@ -328,6 +328,6 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=DEE
   else result={review:reviewed.maintenanceReview};
  }else if(proposal.action==="COMPLETE")result=await completeWorkOrderInTransaction(c,{id:job.EntityId,actorId,automated:true});
  else result=await reworkWorkOrderInTransaction(c,{id:job.EntityId,actorId,reason:"Approved completion policy: submitted evidence shows defect remains.",automated:true});
- await audit(c,actorId,"AUTOMATION_"+job.TaskType+"_"+proposal.action,routing?"REPORT":"WORK_ORDER",job.EntityId,{jobId:String(job.Id),revision:job.RevisionKey,sourceRevision:proposal.sourceRevision,policyVersion:proposal.simpleRoutine?"S06_ROUTINE_POC":proposal.simpleCapability?"CAPABILITY_APPROVED_V1":POLICY.version,ruleIds:proposal.ruleIds,approvalReference:control.ApprovalReference,facts:proposal.facts,signoffId:proposal.signoff?.InspectorUserId??null},true);
+ await audit(c,actorId,"AUTOMATION_"+job.TaskType+"_"+proposal.action,routing?"REPORT":"WORK_ORDER",job.EntityId,{jobId:String(job.Id),revision:job.RevisionKey,sourceRevision:proposal.sourceRevision,policyVersion:proposal.simpleRoutine?"S06_ROUTINE_POC":proposal.simpleCapability?"CAPABILITY_APPROVED_V1":POLICY.version,ruleIds:proposal.ruleIds,approvalReference:control.ApprovalReference,capabilityId:proposal.capabilityId??null,policyApprovalId:proposal.policyApprovalId??null,facts:proposal.facts,signoffId:proposal.signoff?.InspectorUserId??null},true);
  return {status:"COMPLETED",reason:(proposal.simpleRoutine?"Routine category executed ":"Approved policy executed ")+proposal.action+".",executed:true,action:proposal.action,result};
 }
