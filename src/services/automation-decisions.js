@@ -308,6 +308,49 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=DEE
   const target=Date.parse(m.TargetStartAt);
   proposal.body={...proposal.body,targetStartAt:new Date(Math.max(Date.now()+300000,Number.isFinite(target)?target:0)).toISOString()};
  }
+ // An approved, supported routine scope with no verified repair capability can
+ // be forwarded to Procurement for resourcing, without authorizing a purchase.
+ if(simple&&proposal.simpleRoutine&&proposal.action==="INTERNAL"){
+  const identity=await testReportIdentity(c,job.EntityId);
+  const demo=isTestReport(identity)||/@seefix\.local$/i.test(identity?.email??"");
+  if(!demo){
+   const m=await draftFor(c,job.EntityId,true);
+   const missing=(await c.query(`SELECT EXISTS(
+    SELECT 1 FROM dbo."MaintenanceRequestSkills" k WHERE k."MaintenanceRequestId"=$1 AND (k."IsRequired" OR k."IsLeadSkill") AND NOT EXISTS(
+      SELECT 1 FROM dbo."WorkerQualifications" q JOIN dbo."Users" u ON u."Id"=q."UserId" AND u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')
+      JOIN dbo."Users" v ON v."Id"=q."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
+      JOIN dbo."Skills" s ON s."Id"=q."SkillId" AND s."IsActive"
+      WHERE q."SkillId"=k."SkillId" AND q."Proficiency">=k."MinimumProficiencyLevel" AND q."RevokedAt" IS NULL AND q."ExpiresAt">now()
+      AND u."Email" !~* '^regression-.*@seefix[.]localreturn {status:"HUMAN_REVIEW_REQUIRED",reason:"Regression-only routing forbids incident dispositions and external email recipients."};
+ if(routing&&["INTERNAL","PROCUREMENT"].includes(proposal.action)){
+  const setting=proposal.action==="INTERNAL"?"AutoCreateInternalWorkOrderAfterReview":"AutoCreateProcurementHandoffAfterReview";
+  if(!settingBool(await getSetting(c,setting,true),true))return {status:"HUMAN_REVIEW_REQUIRED",reason:"Existing downstream creation setting is disabled."};
+ }
+ await c.query("SELECT set_config('app.user_id',$1,true)",[actorId]);
+ let result;
+ if(routing){
+  const reviewed=await reviewReportInTransaction(c,{id:job.EntityId,actorId,body:proposal.body});
+  if(reviewed.replay)throw new ApiError(409,"Report already reviewed.","AUTOMATION_STALE_REPORT");
+  if(proposal.action==="INTERNAL"){
+   result=await createInternalWorkOrderInTransaction(c,reviewed.maintenanceReview.Id,actorId);
+   if((proposal.simpleRoutine||proposal.simpleCapability)&&result.created){
+    result.workOrder=(await c.query('UPDATE dbo."WorkOrders" SET "PlannedCrewSize"=$2,"UpdatedAt"=clock_timestamp() WHERE "Id"=$1 AND "Status"=\'PENDING_ASSIGNMENT\' RETURNING *',[result.workOrder.Id,proposal.crewSize??1])).rows[0];
+   }
+  }
+  else if(proposal.action==="PROCUREMENT")result=await createProcurementHandoffInTransaction(c,reviewed.maintenanceRequestId,actorId);
+  else result={review:reviewed.maintenanceReview};
+ }else if(proposal.action==="COMPLETE")result=await completeWorkOrderInTransaction(c,{id:job.EntityId,actorId,automated:true});
+ else result=await reworkWorkOrderInTransaction(c,{id:job.EntityId,actorId,reason:"Approved completion policy: submitted evidence shows defect remains.",automated:true});
+ await audit(c,actorId,"AUTOMATION_"+job.TaskType+"_"+proposal.action,routing?"REPORT":"WORK_ORDER",job.EntityId,{jobId:String(job.Id),revision:job.RevisionKey,sourceRevision:proposal.sourceRevision,policyVersion:proposal.simpleRoutine?"S06_ROUTINE_POC":proposal.simpleCapability?"CAPABILITY_APPROVED_V1":POLICY.version,ruleIds:proposal.ruleIds,approvalReference:control.ApprovalReference,capabilityId:proposal.capabilityId??null,policyApprovalId:proposal.policyApprovalId??null,facts:proposal.facts,signoffId:proposal.signoff?.InspectorUserId??null},true);
+ return {status:"COMPLETED",reason:(proposal.simpleRoutine?"Routine category executed ":"Approved policy executed ")+proposal.action+".",executed:true,action:proposal.action,result};
+}
+ AND COALESCE(q."EvidenceReference",'') !~* '(demo[[:space:]_-]*only|regression[[:space:]_-]*test|simulated[[:space:]_-]*demo)'
+    )) AS missing`,[m.Id])).rows[0]?.missing===true;
+   if(missing&&settingBool(await getSetting(c,"AutoCreateProcurementHandoffAfterReview",true),true)){
+    proposal={...proposal,action:"PROCUREMENT",body:{...proposal.body,decision:"PROCUREMENT",decisionReason:"Supported routine maintenance requires resourcing: no verified internal repair qualification covers one or more required skills.",notes:"Automatic procurement request for resource evaluation only. Existing procurement approvals and site safety rules remain mandatory."},facts:{...proposal.facts,internalCapabilityVerified:false,procurementRequired:true},planning:{routeCandidate:"PROCUREMENT",nextAction:"PROCUREMENT_PROCESSING",blockingReasons:[],executionAuthorized:false}};
+   }
+  }
+ }
  if(control.TestOnly&&routing&&(!["INTERNAL","PROCUREMENT"].includes(proposal.action)||proposal.action==="PROCUREMENT"&&(config.procurementToEmails.length||config.procurementCcEmails.length)))return {status:"HUMAN_REVIEW_REQUIRED",reason:"Regression-only routing forbids incident dispositions and external email recipients."};
  if(routing&&["INTERNAL","PROCUREMENT"].includes(proposal.action)){
   const setting=proposal.action==="INTERNAL"?"AutoCreateInternalWorkOrderAfterReview":"AutoCreateProcurementHandoffAfterReview";
