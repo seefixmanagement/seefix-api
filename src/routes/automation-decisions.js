@@ -3,7 +3,20 @@ import { query,withTransaction } from "../database.js";
 import { ApiError } from "../errors.js";
 import { requireAuth,requireRoles } from "../middleware/auth.js";
 import { decisionSchemaReady,routingDecision,completionDecision,recordRoutingEvidence,revokeCompletionPolicy,recordCompletionSignoff } from "../services/automation-decisions.js";
+import { inspectionForReport,finishInspection } from "../services/qualified-inspection.js";
 const router=Router();
+const inspectionRoles=requireRoles("ADMIN","MAINTENANCE_SUPERVISOR","MAINTENANCE_STAFF","WORKER");
+const validInspectionId=v=>typeof v==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
+router.get("/reports/:id/inspection",requireAuth,inspectionRoles,async(req,res,next)=>{try{
+ if(!validInspectionId(req.params.id))throw new ApiError(400,"Valid report ID required.","VALIDATION_ERROR");
+ const inspection=await withTransaction(req.user.id,c=>inspectionForReport(c,req.params.id,req.user));
+ res.set("Cache-Control","no-store");res.json({inspection});
+}catch(e){next(e);}});
+router.post("/reports/:id/inspection",requireAuth,inspectionRoles,async(req,res,next)=>{try{
+ if(!validInspectionId(req.params.id)||!validInspectionId(req.body?.inspectionId))throw new ApiError(400,"Valid report and inspection IDs required.","VALIDATION_ERROR");
+ const inspection=await withTransaction(req.user.id,c=>finishInspection(c,req.params.id,req.user,req.body));
+ res.json({inspection});
+}catch(e){next(e);}});
 router.use(requireAuth,requireRoles("ADMIN","MAINTENANCE_SUPERVISOR","MAINTENANCE_STAFF"));
 const supervisor=requireRoles("ADMIN","MAINTENANCE_SUPERVISOR");
 async function requireSchema(c){if(!await decisionSchemaReady(c))throw new ApiError(503,"Automation decision schema is not installed.","AUTOMATION_SCHEMA_NOT_READY");}
