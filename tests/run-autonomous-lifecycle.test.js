@@ -127,14 +127,14 @@ test("missing assigned-worker notification stops before start or completion",asy
  assert.ok(!f.calls.some(c=>c.path.endsWith("/start")||c.path.endsWith("/completion")));
 });
 test("S12 can pass independently without submitting completion",async()=>{
- const f=fixture({routine:true});f.opts.manifest={...f.opts.manifest,expectedCompletion:"S12_ONLY",after:[]};f.opts.after=[];
+ const f=fixture({routine:true,prior:true});f.opts.manifest={...f.opts.manifest,expectedCompletion:"S12_ONLY",after:[]};f.opts.after=[];
  const v=await runLifecycle(f.opts);
  assert.equal(v.status,"PASS_S12",JSON.stringify(v));assert.equal(v.s12Verified,true);
  assert.deepEqual(f.stages,["ROUTING","DISPATCH"]);
  assert.ok(!f.calls.some(c=>c.path.endsWith("/start")));
 });
 test("assessed completion held for genuine manual review stays unresolved",async()=>{
- const f=fixture({review:true});f.opts.manifest={...f.opts.manifest,expectedCompletion:"HUMAN_REVIEW"};
+ const f=fixture({review:true,prior:true});f.opts.manifest={...f.opts.manifest,expectedCompletion:"HUMAN_REVIEW"};
  const v=await runLifecycle(f.opts);
  assert.equal(v.status,"PASS_HUMAN_REVIEW",JSON.stringify(v));assert.equal(v.s13Verified,true);
  assert.deepEqual(f.stages,["ROUTING","DISPATCH"]);assert.equal(v.completion.orderStatus,"COMPLETION_SUBMITTED");
