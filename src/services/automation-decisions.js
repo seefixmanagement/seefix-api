@@ -1,4 +1,5 @@
 import { SIMPLE_ROUTINE_CONTROL } from "./automation-simple-control.js";
+import { inspectionRoutingHold,tryInspectionAssignment } from "./qualified-inspection.js";
 import { isDeepStrictEqual } from "node:util";
 import { ApiError } from "../errors.js";
 import { buildRoutingPlan,planningReason } from "./automation-routing-planning.js";
@@ -281,7 +282,15 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=DEE
  const allowed=routing?["INTERNAL","PROCUREMENT","NO_ACTION","DUPLICATE"]:["COMPLETE","REWORK"];
  const candidate=(await c.query('SELECT 1 FROM dbo."AutomationWorkflowCandidates" WHERE task=$1 AND entity=$2 AND revision=$3',[job.TaskType,job.EntityId,job.RevisionKey])).rows[0];
  if(!candidate)return {status:"SUPERSEDED",reason:"Source revision changed; no action taken."};
- if(simple&&(!proposal.simpleRoutine||proposal.action!=="INTERNAL"))return {status:"HUMAN_REVIEW_REQUIRED",reason:planningReason(proposal).slice(0,1000)};
+ if(simple){
+  const hold=await inspectionRoutingHold(c,{reportId:job.EntityId,actorId});
+  if(hold)return hold;
+  if(!proposal.simpleRoutine||proposal.action!=="INTERNAL"){
+   const inspection=await tryInspectionAssignment(c,{reportId:job.EntityId,actorId});
+   if(inspection)return inspection;
+   return {status:"HUMAN_REVIEW_REQUIRED",reason:planningReason(proposal).slice(0,1000)};
+  }
+ }
  if(!allowed.includes(proposal.action))return {status:"HUMAN_REVIEW_REQUIRED",reason:planningReason(proposal).slice(0,1000)};
  if(control.TestOnly&&routing&&(!["INTERNAL","PROCUREMENT"].includes(proposal.action)||proposal.action==="PROCUREMENT"&&(config.procurementToEmails.length||config.procurementCcEmails.length)))return {status:"HUMAN_REVIEW_REQUIRED",reason:"Regression-only routing forbids incident dispositions and external email recipients."};
  if(routing&&["INTERNAL","PROCUREMENT"].includes(proposal.action)){
