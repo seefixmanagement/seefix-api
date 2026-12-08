@@ -36,6 +36,7 @@ export function validateLifecycle(input){
  if(input.priorNegativeReport!==undefined){
   requireFact(uuid(input.priorNegativeReport.id)&&/^RPT-\d{4}-\d{6}$/.test(input.priorNegativeReport.reportNo),"Exact prior negative report identity required.");
  }
+ if(["S12_ONLY","HUMAN_REVIEW"].includes(input.expectedCompletion))requireFact(!!input.priorNegativeReport,"S12/S13 acceptance requires the exact prior negative report evidence.");
  return input;
 }
 async function loadFiles(names,root){
@@ -185,7 +186,7 @@ export async function runLifecycle({manifest,before,after,adminPassword,demoPass
   await check("Assigned worker notification persisted",notices.status===200&&assignment?.length===1&&!!assignment[0].id&&!!assignment[0].createdAt);
   result.assignment={orderId,workerId:worker.id,assignedBy:assigned.AssignedBy,notificationId:assignment[0].id,notificationCreatedAt:assignment[0].createdAt};await save(result);
   await check("S12 grants cleared; global SHADOW unchanged",await shadow());
-  result.s12Verified=true;await save(result);
+  result.s12Verified=!!result.negativeReport;await save(result);
   if(manifest.expectedCompletion==="S12_ONLY"){
    result.status="PASS_S12";return result;
   }
