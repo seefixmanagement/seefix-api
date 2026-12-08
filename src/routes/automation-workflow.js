@@ -92,9 +92,18 @@ router.put("/control",async(req,res,next)=>{try{
 }catch(e){next(e);}});
 router.get("/jobs",async(_req,res,next)=>{try{
  res.set("Cache-Control","no-store");
- const counts=await query('SELECT "Status",count(*)::int AS count FROM dbo."AutomationWorkflowJobs" GROUP BY "Status" ORDER BY "Status"');
+ const inspectionReady=(await query(`SELECT to_regclass('dbo."InspectionAssignments"') IS NOT NULL AS ready`)).rows[0]?.ready===true;
+ // Presentation only: an existing, current inspection is work in progress,
+ // not an automation exception. Persisted routing fences stay unchanged.
+ const displayStatus=inspectionReady?`CASE WHEN j."TaskType"='ROUTING' AND j."Status"='HUMAN_REVIEW_REQUIRED'
+  AND EXISTS(SELECT 1 FROM dbo."InspectionAssignments" i JOIN dbo."Reports" r ON r."Id"=i."ReportId"
+   WHERE i."ReportId"=j."EntityId" AND i."Status"='ASSIGNED' AND r."Status"='PENDING_REVIEW'
+   AND i."SourceRevision"=dbo."AutomationRoutingRevision"(i."ReportId"))
+  AND j."LastReason" IN ('Qualified inspection assigned; awaiting findings.','Qualified inspection already assigned; awaiting findings.','Qualified inspector assigned. Await inspection findings and human repair authorization.')
+  THEN 'AWAITING_INSPECTION' ELSE j."Status" END`:'j."Status"';
+ const counts=await query(`SELECT "Status",count(*)::int AS count FROM (SELECT ${displayStatus} AS "Status" FROM dbo."AutomationWorkflowJobs" j) x GROUP BY "Status" ORDER BY "Status"`);
  const ready=await operationalSchemaReady({query});
- const recent=await query(`SELECT j."Id"::text,j."TaskType",j."EntityId",COALESCE(r."ReportNo",w."WorkOrderNo") AS "ReferenceNo",j."Priority",j."Status",j."Attempts",j."LastReason",j."UpdatedAt",j."LeaseUntil",NULL::text AS "AdviceAction",NULL::text AS "AdviceMode" FROM dbo."AutomationWorkflowJobs" j LEFT JOIN dbo."Reports" r ON j."TaskType"='ROUTING' AND r."Id"=j."EntityId" LEFT JOIN dbo."WorkOrders" w ON j."TaskType" IN ('DISPATCH','COMPLETION') AND w."Id"=j."EntityId" ORDER BY j."UpdatedAt" DESC,j."Id" DESC LIMIT 50`);
+ const recent=await query(`SELECT j."Id"::text,j."TaskType",j."EntityId",COALESCE(r."ReportNo",w."WorkOrderNo") AS "ReferenceNo",j."Priority",${displayStatus} AS "Status",j."Status" AS "InternalStatus",j."Attempts",j."LastReason",j."UpdatedAt",j."LeaseUntil",NULL::text AS "AdviceAction",NULL::text AS "AdviceMode" FROM dbo."AutomationWorkflowJobs" j LEFT JOIN dbo."Reports" r ON j."TaskType"='ROUTING' AND r."Id"=j."EntityId" LEFT JOIN dbo."WorkOrders" w ON j."TaskType" IN ('DISPATCH','COMPLETION') AND w."Id"=j."EntityId" ORDER BY j."UpdatedAt" DESC,j."Id" DESC LIMIT 50`);
  const workers=ready?(await query(`SELECT *, "LastSeenAt">clock_timestamp()-interval '2 minutes' AS "Recent" FROM dbo."AutomationWorkerHeartbeats" ORDER BY "LastSeenAt" DESC LIMIT 20`)).rows:[];
  const safety=ready?(await query(`SELECT s."Id"::text,s."ReportId",s."Signal",s."CreatedAt",r."ReportNo" FROM dbo."SafetyEscalations" s JOIN dbo."Reports" r ON r."Id"=s."ReportId" ORDER BY s."CreatedAt" DESC LIMIT 20`)).rows:[];
  res.json({counts:counts.rows,items:recent.rows,workers,safety});
