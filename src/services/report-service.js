@@ -339,6 +339,10 @@ export async function assertReportAccess(reportId, user) {
       [reportId, user.id],
     );
     allowed = access.rowCount > 0;
+    if (!allowed && (await query(`SELECT to_regclass('dbo."InspectionAssignments"') IS NOT NULL AS ready`)).rows[0]?.ready) {
+      // Only the inspector linked to this specific report may open it.
+      allowed = (await query(`SELECT 1 FROM dbo."InspectionAssignments" WHERE "ReportId"=$1 AND "AssignedUserId"=$2 AND "Status" IN ('ASSIGNED','SUBMITTED') LIMIT 1`,[reportId,user.id])).rowCount>0;
+    }
   }
 
   if (!allowed) {
