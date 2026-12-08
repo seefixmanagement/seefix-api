@@ -1,4 +1,5 @@
 import { withTransaction } from "../database.js";
+import { activeInspectionForReport } from "./qualified-inspection.js";
 import { ApiError } from "../errors.js";
 import { notifyReporterForReport,notifyReporterForWorkOrder,notifyResponsibleLeadForWorkOrder } from "./notifications.js";
 import { ensureInternalWorkOrder } from "./work-order-service.js";
@@ -163,6 +164,7 @@ export async function reviewReportInTransaction(client,{id,actorId,body}){
             );
           }
 
+          if(await activeInspectionForReport(client,report.Id)) throw new ApiError(409,"An assigned inspection must be submitted or cancelled by a supervisor before maintenance review.","INSPECTION_PENDING");
           const requestResult = await client.query(
             `SELECT *
              FROM "dbo"."MaintenanceRequests"
