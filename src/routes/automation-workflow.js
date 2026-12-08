@@ -30,6 +30,28 @@ router.get("/evidence-reviews",async(_req,res,next)=>{try{
 router.post("/evidence-reviews/:id",async(req,res,next)=>{try{
  res.status(201).json({review:await withTransaction(req.user.id,c=>recordEvidenceReview(c,req.user.id,req.params.id,req.body??{}))});
 }catch(e){next(e);}});
+// Optional pre-repair inspection is off unless an authorized operator enables it.
+router.get("/inspection-setting",async(_req,res,next)=>{try{
+ res.set("Cache-Control","no-store");
+ const r=await query(`SELECT "Value" FROM dbo."SystemSettings" WHERE "Key"='AutomaticQualifiedInspectionEnabled'`);
+ res.json({enabled:r.rows[0]?.Value===true});
+}catch(e){next(e);}});
+router.put("/inspection-setting",async(req,res,next)=>{try{
+ const b=req.body??{};
+ if(Object.keys(b).length!==1||typeof b.enabled!=="boolean")throw new ApiError(400,"Explicit inspection setting required.","VALIDATION_ERROR");
+ const result=await withTransaction(req.user.id,async c=>{
+  await c.query("SELECT pg_advisory_xact_lock(83731006)");
+  const actor=(await c.query('SELECT "Role","IsActive" FROM dbo."Users" WHERE "Id"=$1 FOR SHARE',[req.user.id])).rows[0];
+  if(!actor?.IsActive||!["ADMIN","MAINTENANCE_SUPERVISOR"].includes(actor.Role))throw new ApiError(403,"Authorized maintenance operator required.","FORBIDDEN");
+  const old=(await c.query(`SELECT "Value" FROM dbo."SystemSettings" WHERE "Key"='AutomaticQualifiedInspectionEnabled' FOR UPDATE`)).rows[0]?.Value===true;
+  if(old!==b.enabled){
+   await c.query(`INSERT INTO dbo."SystemSettings" ("Key","Value","Description","UpdatedBy") VALUES ('AutomaticQualifiedInspectionEnabled',$1::jsonb,'Optional separate automatic inspection assignments; default false',$2) ON CONFLICT ("Key") DO UPDATE SET "Value"=EXCLUDED."Value","UpdatedBy"=EXCLUDED."UpdatedBy","UpdatedAt"=now()`,[JSON.stringify(b.enabled),req.user.id]);
+   await c.query(`UPDATE dbo."AutomationControl" SET "Revision"="Revision"+1,"UpdatedAt"=clock_timestamp() WHERE "Id"=1`);
+   await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","OldData","NewData") VALUES ($1,'USER','AUTOMATION_INSPECTION_SETTING','AUTOMATION',$2::jsonb,$3::jsonb)`,[req.user.id,JSON.stringify({enabled:old}),JSON.stringify({enabled:b.enabled})]);
+  }
+  return {enabled:b.enabled};
+ });res.json(result);
+}catch(e){next(e);}});
 router.get("/control",async(_req,res,next)=>{try{
  res.set("Cache-Control","no-store");
  const r=await query('SELECT * FROM dbo."AutomationControl" WHERE "Id"=1');
