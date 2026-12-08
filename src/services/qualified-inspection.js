@@ -61,8 +61,9 @@ async function eligible(c,skills,demo,start,end,onlyId=null,ownAssignment=null){
  AND NOT EXISTS(SELECT 1 FROM dbo."InspectionAssignments" i WHERE i."AssignedUserId"=u."Id" AND i."Status"='ASSIGNED' AND ($5::uuid IS NULL OR i."Id"<>$5))
  AND NOT EXISTS(SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS s("SkillId" uuid,level int) WHERE NOT EXISTS(
   SELECT 1 FROM dbo."WorkerQualifications" q JOIN dbo."Users" v ON v."Id"=q."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
-  WHERE q."UserId"=u."Id" AND q."SkillId"=s."SkillId" AND q."Proficiency">=s.level AND q."RevokedAt" IS NULL AND q."ExpiresAt">=$3))
- ORDER BY (SELECT count(*) FROM dbo."InspectionAssignments" i WHERE i."AssignedUserId"=u."Id" AND i."Status"='SUBMITTED'),u."Id" FOR UPDATE OF u`,[JSON.stringify(skills),start,end,onlyId,ownAssignment])).rows;
+  WHERE q."UserId"=u."Id" AND q."SkillId"=s."SkillId" AND q."Proficiency">=s.level AND q."RevokedAt" IS NULL AND q."ExpiresAt">=$3
+   AND ($6::boolean OR COALESCE(q."EvidenceReference",'') !~* '(demo[[:space:]_-]*only|regression[[:space:]_-]*test|simulated[[:space:]_-]*demo)')))
+ ORDER BY (SELECT count(*) FROM dbo."InspectionAssignments" i WHERE i."AssignedUserId"=u."Id" AND i."Status"='SUBMITTED'),u."Id" FOR UPDATE OF u`,[JSON.stringify(skills),start,end,onlyId,ownAssignment,demo])).rows;
  return users.filter(u=>isTestAccount(u.Email)===demo);
 }
 async function audit(c,actor,action,row,meta={},system=false){
