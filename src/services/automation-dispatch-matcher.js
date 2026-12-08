@@ -62,3 +62,36 @@ export function recommendDispatch({order,requirements=[],workers=[],readiness,ex
   }
   return wait("No eligible crew covers all required and lead skills.");
 }
+
+
+// Choose the earliest real common availability window, without inventing a
+// readiness record or splitting labor between unverified crew members.
+// Keep the existing fixed-schedule matcher for manual and external pathways.
+export function recommendEarliestInternalDispatch(input) {
+  const {order,workers=[],readiness,now=new Date()}=input;
+  if(order?.ExecutionType!=="INTERNAL"||order?.RouteType!=="INTERNAL")return recommendDispatch(input);
+  const at=time(now), planned=time(order.PlannedStartAt);
+  const hours=Number(order.PlannedLaborHours);
+  if(!Number.isFinite(at)||!Number.isFinite(hours)||hours<=0||hours>24)return recommendDispatch(input);
+  // Stable minute boundary avoids a different proposed schedule on transactional recheck.
+  const earliest=Math.max(Math.ceil(at/60000)*60000+5*60000,Number.isFinite(planned)?planned:0);
+  const deadline=time(order.Deadline), expires=time(readiness?.ExpiresAt);
+  const latest=Math.min(earliest+30*86400000,Number.isFinite(deadline)?deadline-hours*3600000:Infinity,Number.isFinite(expires)?expires-hours*3600000:Infinity);
+  if(latest<earliest)return wait("No schedule fits the verified readiness window and work deadline.");
+  const candidates=new Set([earliest]);
+  for(const w of workers){
+    if(w.Busy!==false)continue;
+    for(const a of w.availability??[]){if(a.RevokedAt==null){const t=time(a.AvailableFrom);if(t>=earliest&&t<=latest)candidates.add(t);}}
+    for(const l of w.leave??[]){if(l.RevokedAt==null){const t=time(l.LeaveUntil);if(t>=earliest&&t<=latest)candidates.add(t);}}
+  }
+  const slots=[...candidates].sort((a,b)=>a-b);
+  if(slots.length>1000)return review("Availability search exceeds bounded scheduling capacity.");
+  let last;
+  for(const start of slots){
+    const result=recommendDispatch({...input,order:{...order,PlannedStartAt:new Date(start).toISOString()},now});
+    if(result.action==="RECOMMEND_INTERNAL"||result.action==="HUMAN_REVIEW")return result;
+    last=result;
+    if(result.reason.includes("readiness is missing"))return result;
+  }
+  return last??wait("No qualified available crew fits a permitted schedule.");
+}
