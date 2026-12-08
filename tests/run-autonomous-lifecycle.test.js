@@ -8,11 +8,11 @@ const ref="REGRESSION TEST: lifecycle-fixture",email="regression-lifecycle-fixtu
 const manifest={confirmDemoOnly:true,approvedImageTransfer:true,simulateDemoReadiness:true,approvalReference:ref,reporterEmail:email+"reporter@seefix.local",workerEmail:email+"worker@seefix.local",locationId:location,description:"Isolated demonstration only",before:["before.jpg"],after:["after.jpg"],expectedCompletion:"COMPLETED",waitSeconds:30};
 const image=n=>{const bytes=Buffer.from([255,216,255,n]);return {bytes,type:"image/jpeg",sha256:createHash("sha256").update(bytes).digest("hex")};};
 const before=[image(1)],after=[image(2)];
-function fixture({authentic=true,ready=true,buildingOnly=false,registeredBuilding=true}={}){
+function fixture({authentic=true,ready=true,buildingOnly=false,registeredBuilding=true,routine=false,notice=true,prior=false,review=false,cleanup=true}={}){
  const selected=buildingOnly?{...manifest,locationId:undefined,building:"Fixture Building"}:manifest;
  const calls=[],stages=[],clock=()=>1700000000000;
  const control={Mode:"SHADOW",TestExecution:null,RoutingEnabled:false,InternalDispatchEnabled:false,ExternalDispatchEnabled:false,HybridDispatchEnabled:false,CompletionEnabled:false};
- let description="",w=null,review=null,status="PENDING_REVIEW",upload=0;
+ let description="",w=null,routingReview=null,status="PENDING_REVIEW",upload=0,priorStatus="PENDING_REVIEW";
  const json=(body,status=200)=>({status,json:async()=>body});
  const fetcher=async(url,opts)=>{
   const path=new URL(url).pathname,method=opts.method??"GET",token=opts.headers?.Authorization;
@@ -24,7 +24,9 @@ function fixture({authentic=true,ready=true,buildingOnly=false,registeredBuildin
   }
   if(path==="/api/automation/workflow/control")return json({control,machineExecutionAvailable:true});
   if(path==="/api/automation/policies")return json({active:{ApprovalReference:ref,ExpiresAt:new Date(clock()+3600000).toISOString()}});
-  if(path==="/api/reports/my/active")return json({canSubmit:true,activeReport:null});
+  if(path==="/api/reports/my/active")return json({canSubmit:priorStatus==="CANCELLED"||!prior,activeReport:prior&&priorStatus!=="CANCELLED"?{Id:id(8)}:null});
+  if(path==="/api/reports/"+id(8)&&method==="GET")return json({report:{Id:id(8),ReportNo:"RPT-2026-000054",ReporterId:reporter,Description:"REGRESSION TEST fixture | prior negative",AgentStatus:"COMPLETED",ScopeDecision:"Insufficient Image",Status:priorStatus},maintenanceRequest:null,workOrder:null});
+  if(path==="/api/reports/"+id(8)+"/cancel"){assert.equal(token,"Bearer reporter");priorStatus="CANCELLED";return json({status:"CANCELLED"});}
   if(path==="/api/reference/buildings")return json({items:registeredBuilding?[{name:"Fixture Building",isActive:true}]:[]});
   if(path==="/api/uploads/sign")return json({uploadUrl:"https://api.cloudinary.com/v1_1/fixture/image/upload",fields:{signature:"fixture"}});
   if(path==="/v1_1/fixture/image/upload"){assert.equal(token,undefined);return json({public_id:"fixture/"+ ++upload});}
@@ -32,8 +34,8 @@ function fixture({authentic=true,ready=true,buildingOnly=false,registeredBuildin
    assert.equal(token,"Bearer reporter");assert.equal(body.locationId,selected.locationId);assert.equal(body.building,selected.building);assert.deepEqual(body.imageDigests,[before[0].sha256]);
    description=body.description;assert.equal(body.clientReportId,client);return json({id:report,reportNo:"RPT-2026-000001",imageCount:1},201);
   }
-  if(path==="/api/reports/"+report)return json({report:{Id:report,ReporterId:reporter,ClientReportId:client,Description:description,ReportNo:"RPT-2026-000001",LocationId:selected.locationId??null,Building:selected.building??null,AgentStatus:"COMPLETED",Status:status},maintenanceRequest:{Status:"DRAFT"},images:[{}],maintenanceReview:review,workOrder:w});
-  if(path==="/api/automation/decisions/reports/"+report)return json({proposal:{action:authentic?"INTERNAL":"HUMAN_REVIEW",facts:{authenticityPassed:authentic,safetyReviewRequired:false}}});
+  if(path==="/api/reports/"+report)return json({report:{Id:report,ReporterId:reporter,ClientReportId:client,Description:description,ReportNo:"RPT-2026-000001",LocationId:selected.locationId??null,Building:selected.building??null,AgentStatus:"COMPLETED",Status:status},maintenanceRequest:{Id:id(9),Status:"DRAFT"},images:[{}],maintenanceReview:routingReview,workOrder:w});
+  if(path==="/api/automation/decisions/reports/"+report)return json({proposal:{action:authentic?"INTERNAL":"HUMAN_REVIEW",...(routine?{simpleRoutine:true,ruleIds:["S06_ROUTINE_INTERNAL"]}:{}),facts:routine?{authenticityAdvisory:true,safetyReviewRequired:false,knownLocation:true,categoryEligible:true,internalCapabilityVerified:true}:{authenticityPassed:authentic,safetyReviewRequired:false}}});
   if(path==="/api/work-orders/"+order&&method==="GET")return json({workOrder:w});
   if(path==="/api/automation/operations/work-orders/"+order+"/readiness"){
    assert.equal(token,"Bearer admin");assert.equal(body.demoSimulation,true);assert.equal(body.demoWorkerId,worker);assert.equal(body.demoApprovalReference,ref);
@@ -46,21 +48,21 @@ function fixture({authentic=true,ready=true,buildingOnly=false,registeredBuildin
    assert.equal(token,"Bearer worker");assert.deepEqual(body.imageDigests,[after[0].sha256]);assert.match(body.repairNotes,/REGRESSION TEST ONLY/);
    w={...w,Status:"COMPLETION_SUBMITTED",CompletionAgentStatus:"COMPLETED",CompletionSubmittedBy:worker};return json({workOrder:w});
   }
-  if(path==="/api/automation/decisions/work-orders/"+order)return json({proposal:{action:"COMPLETE",facts:{authenticityPassed:true}}});
-  if(path==="/api/notifications"){assert.equal(token,"Bearer reporter");return json({items:[{entityId:report,type:"REPORT_RESOLVED"}]});}
+  if(path==="/api/automation/decisions/work-orders/"+order)return json({proposal:review?{action:"HUMAN_REVIEW",reason:"No active scoped completion policy."}:{action:"COMPLETE",facts:{authenticityPassed:true}}});
+  if(path==="/api/notifications")return token==="Bearer worker"?json({items:notice?[{id:id(10),entityId:order,type:"WORK_ORDER_ASSIGNED",createdAt:new Date(clock()).toISOString()}]:[]}):json({items:[{entityId:report,type:"REPORT_RESOLVED"}]});
   throw Error("Unexpected request "+method+" "+path);
  };
  const scoped=async({manifest:m,approved,save})=>{
   assert.equal(approved,true);assert.deepEqual(m.cases.map(c=>c.id),[report]);assert.equal(m.approvalReference,ref);
   stages.push(m.paths[0]);
   if(m.paths[0]==="ROUTING"){
-   review={ReviewedBy:system,Decision:"INTERNAL"};w={Id:order,ReportId:report,RouteType:"INTERNAL",CreatedBy:system,Status:"PENDING_ASSIGNMENT",UpdatedAt:new Date(clock()).toISOString()};
+   routingReview={ReviewedBy:system,Decision:"INTERNAL"};w={Id:order,ReportId:report,RouteType:"INTERNAL",CreatedBy:system,Status:"PENDING_ASSIGNMENT",UpdatedAt:new Date(clock()).toISOString()};
   }else if(m.paths[0]==="DISPATCH"){w={...w,Status:"ASSIGNED",AssignedBy:system,ResponsibleLeadUserId:worker};}
   else if(m.paths[0]==="COMPLETION"){assert.equal(w.CompletionSubmittedBy,worker);w={...w,Status:"COMPLETED",CompletedBy:system};status="RESOLVED";}
   else throw Error("Unexpected scoped path");
-  const result={allPassed:true,cleanup:"REVOKED_VERIFIED"};await save(result);return result;
+  const result={allPassed:true,cleanup:cleanup?"REVOKED_VERIFIED":"UNVERIFIED_NO_UNRELATED_CONTROL_WRITE"};await save(result);return result;
  };
- return {calls,stages,opts:{manifest:selected,before,after,adminPassword:"fixture",demoPassword:"fixture",approved:true,fetcher,scoped,clock,newId:()=>client}};
+ return {calls,stages,opts:{manifest:{...selected,...(prior?{priorNegativeReport:{id:id(8),reportNo:"RPT-2026-000054"}}:{})},before,after,adminPassword:"fixture",demoPassword:"fixture",approved:true,fetcher,scoped,clock,newId:()=>client}};
 }
 test("one lifecycle uses only scoped agent decisions and worker API actions",async()=>{
  const f=fixture(),v=await runLifecycle(f.opts);
@@ -106,3 +108,41 @@ test("unknown building stops before image upload or report creation",async()=>{
  assert.equal(v.status,"BLOCKED");assert.match(v.blocker,/registered building/);assert.ok(!f.calls.some(c=>c.path==="/api/uploads/sign"));
  assert.throws(()=>validateLifecycle({...manifest,building:"Fixture Building"}));
 });
+test("bounded routine advisory, owned negative cancellation and S12 notification",async()=>{
+ const f=fixture({routine:true,prior:true}),v=await runLifecycle(f.opts);
+ assert.equal(v.status,"PASS",JSON.stringify(v));assert.equal(v.s12Verified,true);
+ assert.equal(v.negativeReport.status,"CANCELLED");assert.equal(v.assignment.workerId,worker);
+ assert.deepEqual(f.stages,["ROUTING","DISPATCH","COMPLETION"]);
+});
+test("wrong negative report owner blocks before cancellation and new submission",async()=>{
+ const f=fixture({prior:true});f.opts.manifest.priorNegativeReport.id=id(11);
+ const v=await runLifecycle(f.opts);
+ assert.equal(v.status,"BLOCKED");assert.deepEqual(f.stages,[]);
+ assert.ok(!f.calls.some(c=>c.path.endsWith("/cancel")||c.path==="/api/reports"));
+});
+test("missing assigned-worker notification stops before start or completion",async()=>{
+ const f=fixture({notice:false}),v=await runLifecycle(f.opts);
+ assert.equal(v.status,"BLOCKED");assert.equal(v.s12Verified,undefined);
+ assert.deepEqual(f.stages,["ROUTING","DISPATCH"]);
+ assert.ok(!f.calls.some(c=>c.path.endsWith("/start")||c.path.endsWith("/completion")));
+});
+test("S12 can pass independently without submitting completion",async()=>{
+ const f=fixture({routine:true});f.opts.manifest={...f.opts.manifest,expectedCompletion:"S12_ONLY",after:[]};f.opts.after=[];
+ const v=await runLifecycle(f.opts);
+ assert.equal(v.status,"PASS_S12",JSON.stringify(v));assert.equal(v.s12Verified,true);
+ assert.deepEqual(f.stages,["ROUTING","DISPATCH"]);
+ assert.ok(!f.calls.some(c=>c.path.endsWith("/start")));
+});
+test("assessed completion held for genuine manual review stays unresolved",async()=>{
+ const f=fixture({review:true});f.opts.manifest={...f.opts.manifest,expectedCompletion:"HUMAN_REVIEW"};
+ const v=await runLifecycle(f.opts);
+ assert.equal(v.status,"PASS_HUMAN_REVIEW",JSON.stringify(v));assert.equal(v.s13Verified,true);
+ assert.deepEqual(f.stages,["ROUTING","DISPATCH"]);assert.equal(v.completion.orderStatus,"COMPLETION_SUBMITTED");
+});
+test("unverified scoped grant cleanup cannot pass S12",async()=>{
+ const f=fixture({cleanup:false}),v=await runLifecycle(f.opts);
+ assert.equal(v.status,"BLOCKED");assert.equal(v.s12Verified,undefined);
+ assert.deepEqual(f.stages,["ROUTING"]);
+ assert.ok(!f.calls.some(c=>c.path.endsWith("/start")));
+});
+
