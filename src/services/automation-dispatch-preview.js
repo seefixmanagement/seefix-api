@@ -47,12 +47,12 @@ export async function dispatchPreview(client,id) {
     COALESCE((SELECT jsonb_agg(jsonb_build_object('SkillId',q."SkillId",'Proficiency',q."Proficiency",'ExpiresAt',q."ExpiresAt",'RevokedAt',q."RevokedAt"))
       FROM dbo."WorkerQualifications" q JOIN dbo."Skills" s ON s."Id"=q."SkillId" AND s."IsActive"
       JOIN dbo."Users" v ON v."Id"=q."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
-      WHERE q."UserId"=u."Id" AND q."RevokedAt" IS NULL AND q."ExpiresAt">now()),'[]'::jsonb) AS skills,
+      WHERE q."UserId"=u."Id" AND q."RevokedAt" IS NULL AND q."ExpiresAt">now() AND ($2::boolean OR COALESCE(q."EvidenceReference",'') !~* '(demo[[:space:]_-]*only|regression[[:space:]_-]*test|simulated[[:space:]_-]*demo)')),'[]'::jsonb) AS skills,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('AvailableFrom',a."AvailableFrom",'AvailableUntil',a."AvailableUntil",'RevokedAt',a."RevokedAt"))
       FROM dbo."WorkerAvailability" a WHERE a."UserId"=u."Id" AND a."RevokedAt" IS NULL AND a."AvailableUntil">now()),'[]'::jsonb) AS availability
     ,COALESCE((SELECT jsonb_agg(jsonb_build_object('LeaveFrom',l."LeaveFrom",'LeaveUntil',l."LeaveUntil",'RevokedAt',l."RevokedAt"))
       FROM dbo."WorkerLeave" l WHERE l."UserId"=u."Id" AND l."RevokedAt" IS NULL AND l."LeaveUntil">now()),'[]'::jsonb) AS leave
-    FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')`,[id])).rows.filter(u=>isTestAccount(u.Email)===demoOrder);
+    FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')`,[id,demoOrder])).rows.filter(u=>isTestAccount(u.Email)===demoOrder);
   if(await inspectionSchemaReady(client)){
     const busy=new Set((await client.query(`SELECT "AssignedUserId" FROM dbo."InspectionAssignments" WHERE "Status"=\'ASSIGNED\'`)).rows.map(r=>r.AssignedUserId));
     for(const w of workers)if(busy.has(w.Id))w.Busy=true;
