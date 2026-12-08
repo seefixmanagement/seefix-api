@@ -1,4 +1,5 @@
 import { SIMPLE_ROUTINE_CONTROL } from "./automation-simple-control.js";
+import { isDeepStrictEqual } from "node:util";
 import { ApiError } from "../errors.js";
 import { buildRoutingPlan,planningReason } from "./automation-routing-planning.js";
 import {scopeApproved} from "./automation-reusable-scope.js";
@@ -93,6 +94,11 @@ export async function routineRoutingDecision(c,r,m,{lock=false}={}){
  const fallback=reason=>({...review(reason),sourceRevision:r.SourceRevision,facts,planning:{routeCandidate:null,nextAction:"HUMAN_REVIEW",blockingReasons:[reason],executionAuthorized:false}});
  if(!routineCategories.has(r.AiCategory)||!facts.facilityIssue||!facts.requestReady||!lowRisk(r)||r.AiAnalysisCertainty!=="High"||hasReviewMarker(r.Notes))return fallback("Only a high-certainty routine facility draft without safety or evidence review is eligible.");
  const a=r.AssessmentJson?.assessment,v=a?.risk_verification;
+ const draftEvidence=m.AgentRecommendationJson;
+ if(draftEvidence?.inspectionOnly===true||Array.isArray(draftEvidence?.unmappedCategories)&&draftEvidence.unmappedCategories.length)return fallback("Inspection-only scope or unmapped trade requires qualified review, not automatic repair.");
+ if((typeof r.AiPromptVersion==="string"&&r.AiPromptVersion.startsWith("facility-inspection-v33"))||draftEvidence?.sourceAssessmentPromptVersion){
+  if(draftEvidence?.sourceAssessmentPromptVersion!==r.AiPromptVersion||!isDeepStrictEqual(draftEvidence?.defectFindings,a?.defect_findings))return fallback("Maintenance request draft is not synchronized with the current assessment.");
+ }
  if(v?.status!=="evidence_normalized"||v.partial_evidence!==false||v.scope_conflict_corrected!==false||v.category_conflict_corrected===true||v.finding_category_conflict===true||!Array.isArray(v.unsupported_claims)||v.unsupported_claims.length||!routineFinding(a,r.AiCategory))return fallback("Concrete supported routine finding required; unknown or hazardous work needs review.");
  const category=(await c.query(`SELECT * FROM dbo."DamageCategories" WHERE "Name"=$1 AND "IsActive" ${lock?"FOR SHARE":""}`,[r.AiCategory])).rows[0];
  if(!category||category.RequiresMaintenanceReview!==false||!text(category.DefaultRequiredService)||!text(category.DefaultRequiredCapability)||m.EffectiveCategory!==r.AiCategory||!["Low","Medium"].includes(m.EffectiveUrgency)||!text(m.ScopeOfWork,10000))return fallback("Active routine category configuration and matching low-risk draft required.");
