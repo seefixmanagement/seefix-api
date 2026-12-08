@@ -62,4 +62,53 @@ UPDATE dbo."DamageCategories" d SET
  "DefaultRequiredCapability"=COALESCE(NULLIF(btrim(d."DefaultRequiredCapability"),''),v.capability)
 FROM (VALUES ('PLUMBING_WATER','Inspect plumbing and water-system defects','Plumbing repair'),('STRUCTURAL_SURFACE','Inspect damaged building surfaces and supports','Building surface repair'),('ELECTRICAL_FIRE','Qualified electrical and fire-system inspection','Electrical and fire systems'),('FIXTURES_EQUIPMENT','Inspect and repair authorized fixture defects','Fixture and equipment repair'),('ROADS_GROUNDS','Inspect roads, walkways and grounds','Grounds and walkway maintenance'),('ACCESS_SAFETY','Qualified access and hazard assessment','Access and hazard assessment'),('OTHER_UNCERTAIN','Qualified maintenance triage','Maintenance technical triage'),('SANITATION_ENVIRONMENTAL','Inspect sanitation and environmental conditions','Sanitation maintenance')) v(category,service,capability)
 WHERE d."Code"=v.category AND (NULLIF(btrim(d."DefaultRequiredService"),'') IS NULL OR NULLIF(btrim(d."DefaultRequiredCapability"),'') IS NULL);
+CREATE OR REPLACE VIEW dbo."AutomationWorkflowCandidates" AS
+WITH workforce AS (
+ SELECT md5(jsonb_build_array(
+   COALESCE((SELECT jsonb_agg(to_jsonb(q) ORDER BY q."UserId",q."SkillId") FROM dbo."WorkerQualifications" q),'[]'::jsonb),
+   COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a."Id") FROM dbo."WorkerAvailability" a),'[]'::jsonb),
+   COALESCE((SELECT jsonb_agg(to_jsonb(l) ORDER BY l."Id") FROM dbo."WorkerLeave" l),'[]'::jsonb),
+   COALESCE((SELECT jsonb_agg(jsonb_build_array(u."Id",u."Role",u."IsActive",u."DepartmentOrTrade") ORDER BY u."Id") FROM dbo."Users" u WHERE u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR','ADMIN')),'[]'::jsonb),
+   COALESCE((SELECT jsonb_agg(jsonb_build_array(w."Id",w."Status",w."ResponsibleLeadUserId") ORDER BY w."Id") FROM dbo."WorkOrders" w WHERE w."Status" NOT IN ('COMPLETED','CANCELLED')),'[]'::jsonb),
+   COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p."WorkOrderId",p."UserId") FROM dbo."WorkOrderPeople" p JOIN dbo."WorkOrders" w ON w."Id"=p."WorkOrderId" WHERE w."Status" NOT IN ('COMPLETED','CANCELLED')),'[]'::jsonb)
+   ,COALESCE((SELECT jsonb_agg(jsonb_build_array(i."Id",i."ReportId",i."AssignedUserId") ORDER BY i."Id") FROM dbo."InspectionAssignments" i WHERE i."Status"='ASSIGNED'),'[]'::jsonb)
+ )::text) AS revision
+), inspection_mapping AS (
+ SELECT md5(COALESCE(jsonb_agg(jsonb_build_array(i."CategoryId",i."SkillId",i."MinimumProficiencyLevel",s."IsActive",d."IsActive") ORDER BY i."CategoryId"),'[]'::jsonb)::text) AS revision
+ FROM dbo."InspectionCategorySkills" i JOIN dbo."Skills" s ON s."Id"=i."SkillId" JOIN dbo."DamageCategories" d ON d."Id"=i."CategoryId"
+), candidates AS (
+ SELECT 'ROUTING'::text AS task, r."Id" AS entity, r."ReportNo"::text AS reference, COALESCE(p."LivePriorityScore"::integer,0) AS priority,
+ jsonb_strip_nulls(jsonb_build_object(
+ 'assessmentComplete',true,'facilityIssue',r."ScopeDecision"='Facility Issue',
+ 'requestReady',EXISTS(SELECT 1 FROM dbo."MaintenanceRequests" m WHERE m."ReportId"=r."Id" AND m."Status"='DRAFT'),
+ 'safetyReviewRequired',CASE WHEN r."AiNeedsReview" OR r."AiRecommendedUrgency"='Critical' OR r."RiskImmediateDanger" OR r."RiskElectricalExposure" OR r."RiskFireOrSmokeIndicator" OR r."RiskStructuralInstabilityIndicator" OR r."RiskActiveFlooding" OR r."RiskBlockedAccessOrExit" THEN true ELSE NULL END,
+ 'observedCategory',r."AiCategory",'observedUrgency',r."AiRecommendedUrgency",'observedScope',r."ScopeDecision",'assessmentAttempt',r."AgentAttemptCount",'sourceRevision',dbo."AutomationRoutingRevision"(r."Id"),
+ 'inspectionWorkforceRevision',CASE WHEN r."ScopeDecision"='Facility Issue' AND (r."AiNeedsReview" IS TRUE OR r."AiAnalysisCertainty"<>'High' OR r."AiCategory" NOT IN ('Building Fixtures and Equipment','Sanitation and Environmental')) THEN f.revision||im.revision ELSE NULL END
+ )) AS facts
+ FROM dbo."Reports" r LEFT JOIN dbo."v_ReportPriorityLive" p ON p."Id"=r."Id" CROSS JOIN workforce f CROSS JOIN inspection_mapping im
+ WHERE r."Status"='PENDING_REVIEW' AND r."AgentStatus"='COMPLETED'
+ UNION ALL
+ SELECT 'DISPATCH',w."Id",w."WorkOrderNo"::text,COALESCE(p."LivePriorityScore"::integer,0),
+ jsonb_strip_nulls(jsonb_build_object(
+ 'workOrderPending',true,'executionKind',CASE WHEN w."ExecutionType"='INTERNAL' THEN 'INTERNAL' WHEN w."ExecutionType" IN ('AGENCY','CONTRACTOR','INDIVIDUAL','GROUP') AND w."ProcurementOutcomeId" IS NOT NULL THEN 'EXTERNAL' ELSE NULL END,
+ 'observedRoute',w."RouteType",'observedExecutionType',w."ExecutionType",'hasOutcome',w."ProcurementOutcomeId" IS NOT NULL,
+ 'hasLead',w."ResponsibleLeadUserId" IS NOT NULL OR NULLIF(btrim(w."ResponsibleLeadName"),'') IS NOT NULL,
+ 'orderRevision',w."UpdatedAt",'workforceRevision',f.revision,
+ 'readinessRevision',(SELECT md5(to_jsonb(d)::text) FROM dbo."DispatchReadiness" d WHERE d."WorkOrderId"=w."Id"),
+ 'coordinationRevision',(SELECT md5(to_jsonb(e)::text) FROM dbo."ExternalCoordination" e WHERE e."WorkOrderId"=w."Id"),
+ 'outcomeRevision',(SELECT md5(to_jsonb(o)::text) FROM dbo."ProcurementOutcomes" o WHERE o."Id"=w."ProcurementOutcomeId"),
+ 'skillsRevision',(SELECT md5(COALESCE(jsonb_agg(to_jsonb(s) ORDER BY to_jsonb(s)::text),'[]'::jsonb)::text) FROM dbo."MaintenanceRequestSkills" s WHERE s."MaintenanceRequestId"=w."MaintenanceRequestId")
+ ))
+ FROM dbo."WorkOrders" w LEFT JOIN dbo."v_ReportPriorityLive" p ON p."Id"=w."ReportId" CROSS JOIN workforce f
+ WHERE w."Status"='PENDING_ASSIGNMENT'
+ UNION ALL
+ SELECT 'COMPLETION',w."Id",w."WorkOrderNo"::text,COALESCE(p."LivePriorityScore"::integer,0),
+ jsonb_strip_nulls(jsonb_build_object('completionSubmitted',true,'assessmentComplete',true,'observedVisualResult',w."CompletionVisualResult",'assessmentAttempt',w."CompletionAgentAttemptCount",'orderRevision',w."UpdatedAt",'sourceRevision',dbo."AutomationCompletionRevision"(w."Id")))
+ FROM dbo."WorkOrders" w LEFT JOIN dbo."v_ReportPriorityLive" p ON p."Id"=w."ReportId"
+ WHERE w."Status"='COMPLETION_SUBMITTED' AND w."CompletionAgentStatus"='COMPLETED'
+)
+SELECT task,entity,reference,priority,
+ facts||jsonb_build_object('automationRevision',control."Revision") AS facts,
+ md5((facts||jsonb_build_object('automationRevision',control."Revision"))::text) AS revision
+ FROM candidates CROSS JOIN dbo."AutomationControl" control WHERE control."Id"=1;
 COMMIT;
