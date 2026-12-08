@@ -94,7 +94,7 @@ router.get("/jobs",async(_req,res,next)=>{try{
  res.set("Cache-Control","no-store");
  const counts=await query('SELECT "Status",count(*)::int AS count FROM dbo."AutomationWorkflowJobs" GROUP BY "Status" ORDER BY "Status"');
  const ready=await operationalSchemaReady({query});
- const recent=await query(`SELECT "Id"::text,"TaskType","EntityId","Priority","Status","Attempts","LastReason","UpdatedAt","LeaseUntil",NULL::text AS "AdviceAction",NULL::text AS "AdviceMode" FROM dbo."AutomationWorkflowJobs" ORDER BY "UpdatedAt" DESC,"Id" DESC LIMIT 50`);
+ const recent=await query(`SELECT j."Id"::text,j."TaskType",j."EntityId",COALESCE(r."ReportNo",w."WorkOrderNo") AS "ReferenceNo",j."Priority",j."Status",j."Attempts",j."LastReason",j."UpdatedAt",j."LeaseUntil",NULL::text AS "AdviceAction",NULL::text AS "AdviceMode" FROM dbo."AutomationWorkflowJobs" j LEFT JOIN dbo."Reports" r ON j."TaskType"='ROUTING' AND r."Id"=j."EntityId" LEFT JOIN dbo."WorkOrders" w ON j."TaskType" IN ('DISPATCH','COMPLETION') AND w."Id"=j."EntityId" ORDER BY j."UpdatedAt" DESC,j."Id" DESC LIMIT 50`);
  const workers=ready?(await query(`SELECT *, "LastSeenAt">clock_timestamp()-interval '2 minutes' AS "Recent" FROM dbo."AutomationWorkerHeartbeats" ORDER BY "LastSeenAt" DESC LIMIT 20`)).rows:[];
  const safety=ready?(await query(`SELECT s."Id"::text,s."ReportId",s."Signal",s."CreatedAt",r."ReportNo" FROM dbo."SafetyEscalations" s JOIN dbo."Reports" r ON r."Id"=s."ReportId" ORDER BY s."CreatedAt" DESC LIMIT 20`)).rows:[];
  res.json({counts:counts.rows,items:recent.rows,workers,safety});
