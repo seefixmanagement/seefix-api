@@ -4,7 +4,7 @@ import { ApiError } from "../errors.js";
 import { dispatchPreview } from "./automation-dispatch-preview.js";
 import { assignWorkOrder } from "./work-order-assignment.js";
 import { simpleAutomatic,SIMPLE_ROUTINE_CONTROL } from "./automation-simple-control.js";
-import { activePolicy } from "./automation-policy-governance.js";
+import { activePolicy,retrieveCapability } from "./automation-policy-governance.js";
 import { createNotification } from "./notifications.js";
 import {effectiveTestControl,isTestApproval,isTestAccount} from "./automation-test-scope.js";
 export const SYSTEM_ACTOR="f3000000-0000-4000-8000-000000000001";
@@ -62,8 +62,8 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
    await c.query("COMMIT");return {status:"SUPERSEDED"};
   }
   const isInternal=order.ExecutionType==="INTERNAL";
-  if(simple&&(!isInternal||order.RouteType!=="INTERNAL"||order.CreatedBy!==SYSTEM_ACTOR||Number(order.PlannedCrewSize)!==1)){
-   await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Only system-created single-worker routine orders are eligible.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
+  if(simple&&(!isInternal||order.RouteType!=="INTERNAL"||order.CreatedBy!==SYSTEM_ACTOR||(!Number.isInteger(Number(order.PlannedCrewSize))||Number(order.PlannedCrewSize)<1||Number(order.PlannedCrewSize)>8))){
+   await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Only system-created bounded internal crew orders are eligible.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
   }
   if(control.TestOnly&&(!isInternal||order.RouteType!=="INTERNAL")){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Regression grant permits internal work orders only; external/hybrid delivery is blocked.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
   if(!isInternal||control.InternalDispatchEnabled!==true||order.RouteType!=="INTERNAL"){
@@ -85,8 +85,14 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   const priorCrew=(await c.query('SELECT 1 FROM dbo."WorkOrderPeople" WHERE "WorkOrderId"=$1 LIMIT 1',[order.Id])).rows[0];
   if(priorCrew){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Existing crew records require review.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
   if(simple){
-   const origin=(await c.query(`SELECT 1 FROM dbo."AuditLogs" WHERE "ActorUserId"=$1 AND "ActorType"='SYSTEM' AND "Action"='AUTOMATION_ROUTING_INTERNAL' AND "EntityType"='REPORT' AND "EntityId"=$2 AND "Metadata"->>'policyVersion'='S06_ROUTINE_POC' LIMIT 1`,[SYSTEM_ACTOR,order.ReportId])).rows[0];
-   if(!origin){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","No bounded routine routing record.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
+   const origin=(await c.query(`SELECT "Metadata" FROM dbo."AuditLogs" WHERE "ActorUserId"=$1 AND "ActorType"='SYSTEM' AND "Action"='AUTOMATION_ROUTING_INTERNAL' AND "EntityType"='REPORT' AND "EntityId"=$2 AND "Metadata"->>'policyVersion' IN ('S06_ROUTINE_POC','CAPABILITY_APPROVED_V1') ORDER BY "CreatedAt" DESC LIMIT 1`,[SYSTEM_ACTOR,order.ReportId])).rows[0]?.Metadata;
+   let eligible=origin?.policyVersion==="S06_ROUTINE_POC"&&Number(order.PlannedCrewSize)===1;
+   if(origin?.policyVersion==="CAPABILITY_APPROVED_V1"){
+    const m=(await c.query('SELECT * FROM dbo."MaintenanceRequests" WHERE "Id"=$1',[order.MaintenanceRequestId])).rows[0];
+    const match=m?await retrieveCapability(c,{category:m.EffectiveCategory,requiredService:m.RequiredService,requiredCapability:m.RequiredCapability,scopeOfWork:m.ScopeOfWork}):null;
+    eligible=!!match&&!isTestApproval(match.approval.ApprovalReference)&&match.capability.Route==="INTERNAL"&&String(match.approval.Id)===String(origin.policyApprovalId)&&String(match.capability.Id)===String(origin.capabilityId);
+   }
+   if(!eligible){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","No current approved automatic routing scope.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
   }
   const scheduleAt=new Date();
   const preview=await dispatchPreview(c,order.Id,{schedule:simple,now:scheduleAt});
@@ -123,7 +129,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   const assigned=await assignWorkOrder(c,{id:order.Id,actorId:SYSTEM_ACTOR,allowReassign:false,body:{
    assignedPartyName:order.RouteType==="PROCUREMENT"&&order.AssignedPartyName?order.AssignedPartyName:(members.length===1?lead.FullName:refreshed.department?refreshed.department+" maintenance crew":"Internal maintenance crew"),
    responsibleLeadUserId:lead.Id,responsibleLeadName:lead.FullName,responsibleLeadContact:lead.Phone,responsibleLeadEmail:lead.Email,
-   reason:simple?"Automatic routine internal dispatch":"Automation automatic internal dispatch; approval "+control.ApprovalReference
+   reason:simple?"Automatic qualified internal dispatch":"Automation automatic internal dispatch; approval "+control.ApprovalReference
   }});
   for(const m of members.filter(m=>m.Id!==lead.Id))await createNotification(c,{userId:m.Id,type:"WORK_ORDER_ASSIGNED",title:"Work Order crew assignment",
    message:assigned.WorkOrderNo+" was assigned to your crew. Coordinate with the responsible lead.",
