@@ -1,4 +1,5 @@
 import { ApiError } from "../errors.js";
+import { activeInspectionForUser } from "./qualified-inspection.js";
 import { notifyReporterForWorkOrder, notifyResponsibleLeadForWorkOrder } from "./notifications.js";
 
 // Shared assignment transaction for human and explicit Automation system actors.
@@ -89,6 +90,7 @@ export async function assignWorkOrder(client,{id,body={},actorId,allowReassign=t
   }
 
   if (responsibleLeadUserId) {
+    if(await activeInspectionForUser(client,responsibleLeadUserId)) throw new ApiError(409,"Selected lead has an active qualified inspection assignment.","INSPECTION_CAPACITY_RESERVED");
     const lead = await client.query(
       `SELECT "Id","FullName","Role","IsActive"
        FROM "dbo"."Users"
