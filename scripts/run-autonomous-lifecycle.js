@@ -26,12 +26,16 @@ export function validateLifecycle(input){
  const registered=uuid(input.locationId)&&input.building===undefined&&input.floor===undefined&&input.roomOrArea===undefined;
  const buildingOnly=input.locationId===undefined&&typeof input.building==="string"&&input.building.trim()===input.building&&input.building.length>0&&input.building.length<=300&&input.floor===undefined&&input.roomOrArea===undefined;
  requireFact((registered||buildingOnly)&&typeof input.description==="string"&&input.description.trim()&&input.description.length<=3500,"Provide exactly one registered facility location ID or existing building name, and a test description.");
- requireFact(Number.isInteger(input.waitSeconds)&&input.waitSeconds>=30&&input.waitSeconds<=600,"Wait must be 30–600 seconds.");
+ requireFact(Number.isInteger(input.waitSeconds)&&input.waitSeconds>=30&&input.waitSeconds<=600,"Wait must be 30-600 seconds.");
  for(const field of ["before","after"]){
   const files=input[field];
-  requireFact(Array.isArray(files)&&files.length>=1&&files.length<=5&&files.every(x=>typeof x==="string"&&x.trim())&&new Set(files).size===files.length,"Provide 1–5 distinct existing "+field+" evidence paths.");
+  const minimum=field==="after"&&input.expectedCompletion==="S12_ONLY"?0:1;
+  requireFact(Array.isArray(files)&&files.length>=minimum&&files.length<=5&&files.every(x=>typeof x==="string"&&x.trim())&&new Set(files).size===files.length,"Provide "+minimum+"-5 distinct existing "+field+" evidence paths.");
  }
- requireFact(["COMPLETED","REWORK_REQUIRED"].includes(input.expectedCompletion),"Explicit reviewed completion expectation required.");
+ requireFact(["COMPLETED","REWORK_REQUIRED","HUMAN_REVIEW","S12_ONLY"].includes(input.expectedCompletion),"Explicit reviewed completion expectation required.");
+ if(input.priorNegativeReport!==undefined){
+  requireFact(uuid(input.priorNegativeReport.id)&&/^RPT-\d{4}-\d{6}$/.test(input.priorNegativeReport.reportNo),"Exact prior negative report identity required.");
+ }
  return input;
 }
 async function loadFiles(names,root){
@@ -121,6 +125,20 @@ export async function runLifecycle({manifest,before,after,adminPassword,demoPass
   await check("Clean SHADOW; machine execution available",await shadow());
   const policy=await request("/api/automation/policies",{token:admin.token});
   await check("Existing reviewed demo approval",policy.status===200&&policy.body?.active?.ApprovalReference===manifest.approvalReference&&Date.parse(policy.body.active.ExpiresAt)>clock()+(manifest.waitSeconds*5+180)*1000);
+  if(manifest.priorNegativeReport){
+   const prior=manifest.priorNegativeReport;
+   const old=await request("/api/reports/"+prior.id,{token:admin.token});
+   const v=old.body?.report;
+   await check("Exact owned negative test report and assessment",old.status===200&&v?.Id===prior.id&&v.ReportNo===prior.reportNo&&v.ReporterId===reporter.id&&v.Description?.startsWith("REGRESSION TEST ")&&v.AgentStatus==="COMPLETED"&&v.ScopeDecision==="Insufficient Image"&&!old.body?.maintenanceRequest&&!old.body?.workOrder);
+   result.negativeReport={id:prior.id,reportNo:prior.reportNo,scopeDecision:v.ScopeDecision,status:v.Status};await save(result);
+   if(v.Status==="PENDING_REVIEW"||v.Status==="SUBMITTED"){
+    const cancelled=await request("/api/reports/"+prior.id+"/cancel",{token:reporter.token,method:"POST",body:{reason:"REGRESSION TEST ONLY - insufficient image evidence; cancelling this exact owned test report before the S12/S13 demonstration."}});
+    await check("Authorized cancellation of exact negative test report",cancelled.status===200,{httpStatus:cancelled.status,errorCode:cancelled.body?.error?.code??cancelled.body?.code??null});
+   }
+   const verified=await request("/api/reports/"+prior.id,{token:admin.token});
+   await check("Negative test report cancellation persisted",verified.status===200&&verified.body?.report?.Id===prior.id&&verified.body.report.Status==="CANCELLED");
+   result.negativeReport.status="CANCELLED";await save(result);
+  }
   const active=await request("/api/reports/my/active",{token:reporter.token});
   await check("Dedicated reporter has no active report",active.status===200&&active.body?.canSubmit===true&&active.body?.activeReport===null);
   if(manifest.building!==undefined){
@@ -135,11 +153,15 @@ export async function runLifecycle({manifest,before,after,adminPassword,demoPass
   await check("Report submitted through normal reporter API",created.status===201&&uuid(reportId)&&/^RPT-\d{4}-\d{6}$/.test(reportNo)&&created.body.imageCount===before.length);
   const assessed=await poll(own,d=>d.report.AgentStatus==="COMPLETED"&&d.report.Status==="PENDING_REVIEW"&&d.maintenanceRequest?.Status==="DRAFT","Assessment or draft did not finish.");
   await check("Assessment, draft and exact evidence persisted",assessed.images?.length===before.length&&!assessed.workOrder&&!assessed.maintenanceReview&&(manifest.locationId!==undefined?assessed.report.LocationId===manifest.locationId:assessed.report.LocationId===null&&assessed.report.Building===manifest.building));
+  result.assessment={agentStatus:assessed.report.AgentStatus,scopeDecision:assessed.report.ScopeDecision??null,requestId:assessed.maintenanceRequest.Id??null,requestNo:assessed.maintenanceRequest.RequestNo??null};await save(result);
   const routing=await request("/api/automation/decisions/reports/"+reportId,{token:admin.token});
-  await check("Real authoritative screening and reviewed routine scope",routing.status===200&&routing.body?.proposal?.action==="INTERNAL"&&routing.body.proposal.facts?.authenticityPassed===true&&routing.body.proposal.facts?.safetyReviewRequired===false,{action:routing.body?.proposal?.action??null,reason:routing.body?.proposal?.reason??null});
+  const p=routing.body?.proposal;
+  const supportedRoutine=p?.simpleRoutine===true&&p.ruleIds?.includes("S06_ROUTINE_INTERNAL")&&p.facts?.authenticityAdvisory===true&&p.facts?.knownLocation===true&&p.facts?.categoryEligible===true&&p.facts?.internalCapabilityVerified===true;
+  await check("Real authoritative screening and reviewed routine scope",routing.status===200&&p?.action==="INTERNAL"&&p.facts?.safetyReviewRequired===false&&(supportedRoutine||p.facts?.authenticityPassed===true),{action:p?.action??null,reason:p?.reason??null,simpleRoutine:supportedRoutine});
   await stage("Agent routing and work order creation",["ROUTING"],{route:"INTERNAL",workOrderStatus:"PENDING_ASSIGNMENT"});
   const routed=await own();orderId=routed.workOrder?.Id;result.workOrderId=orderId;
   await check("System actor created the internal work order",uuid(orderId)&&routed.maintenanceReview?.ReviewedBy===SYSTEM_ACTOR&&routed.workOrder.CreatedBy===SYSTEM_ACTOR);
+  result.workOrderNo=routed.workOrder?.WorkOrderNo??null;result.maintenanceRequestId=routed.maintenanceRequest?.Id??null;await save(result);
   if(manifest.simulateDemoReadiness===true){
    await check("SHADOW retained before explicitly simulated readiness",await shadow());
    const w=await getOrder(),runId=manifest.approvalReference.slice("REGRESSION TEST: ".length);
@@ -157,16 +179,33 @@ export async function runLifecycle({manifest,before,after,adminPassword,demoPass
   await check("Independent current operational readiness and test personnel",preview.status===200&&proposal?.action==="RECOMMEND_INTERNAL"&&proposal.leadUserId===worker.id,{action:proposal?.action??null,reason:proposal?.reason??null});
   await stage("Agent personnel selection and dispatch",["DISPATCH"],{route:"INTERNAL",workOrderStatus:"ASSIGNED"});
   const assigned=await getOrder();
-  await check("System assigned only dedicated test worker",assigned.AssignedBy===SYSTEM_ACTOR&&assigned.ResponsibleLeadUserId===worker.id);
+  await check("System assigned only dedicated test worker",assigned.Status==="ASSIGNED"&&assigned.AssignedBy===SYSTEM_ACTOR&&assigned.ResponsibleLeadUserId===worker.id);
+  const notices=await request("/api/notifications",{token:worker.token});
+  const assignment=notices.body?.items?.filter(n=>n.entityId===orderId&&n.type==="WORK_ORDER_ASSIGNED");
+  await check("Assigned worker notification persisted",notices.status===200&&assignment?.length===1&&!!assignment[0].id&&!!assignment[0].createdAt);
+  result.assignment={orderId,workerId:worker.id,assignedBy:assigned.AssignedBy,notificationId:assignment[0].id,notificationCreatedAt:assignment[0].createdAt};await save(result);
+  await check("S12 grants cleared; global SHADOW unchanged",await shadow());
+  result.s12Verified=true;await save(result);
+  if(manifest.expectedCompletion==="S12_ONLY"){
+   result.status="PASS_S12";return result;
+  }
   await check("SHADOW retained before worker action",await shadow());
   const started=await request("/api/work-orders/"+orderId+"/start",{token:worker.token,method:"POST"});
   await check("Worker-role start API",started.status===200&&started.body?.workOrder?.Status==="IN_PROGRESS"&&started.body.workOrder.StartedBy===worker.id);
   const completionPayload=await upload(worker.token,"completion-image",after);
   await check("SHADOW retained before completion evidence",await shadow());
-  const submitted=await request("/api/work-orders/"+orderId+"/completion",{token:worker.token,method:"POST",timeout:90000,body:{...completionPayload,repairNotes:"REGRESSION TEST ONLY — demonstration evidence; no actual repair or technical certification is claimed."}});
+  const submitted=await request("/api/work-orders/"+orderId+"/completion",{token:worker.token,method:"POST",timeout:90000,body:{...completionPayload,repairNotes:"REGRESSION TEST ONLY - demonstration evidence; no actual repair or technical certification is claimed."}});
   await check("Worker-role completion evidence API",submitted.status===200&&submitted.body?.workOrder?.Status==="COMPLETION_SUBMITTED"&&submitted.body.workOrder.CompletionSubmittedBy===worker.id);
   await poll(getOrder,w=>w.Status==="COMPLETION_SUBMITTED"&&w.CompletionAgentStatus==="COMPLETED","Completion assessment did not finish.");
   const decision=await request("/api/automation/decisions/work-orders/"+orderId,{token:admin.token});
+  if(manifest.expectedCompletion==="HUMAN_REVIEW"){
+   const pending=await getOrder(),reason=decision.body?.proposal?.reason;
+   await check("Assessed completion held for human review",decision.status===200&&decision.body?.proposal?.action==="HUMAN_REVIEW"&&typeof reason==="string"&&reason.length>0&&reason!=="Work order completion is not assessed or no longer pending."&&pending.Status==="COMPLETION_SUBMITTED"&&pending.CompletionAgentStatus==="COMPLETED"&&pending.CompletionSubmittedBy===worker.id);
+   result.completion={action:"HUMAN_REVIEW",reason,orderStatus:pending.Status,completionAgentStatus:pending.CompletionAgentStatus};
+   const reportFinal=await own();
+   await check("Manual exception leaves report unresolved",reportFinal.report.Status!=="RESOLVED"&&await shadow());
+   result.s13Verified=true;result.status="PASS_HUMAN_REVIEW";return result;
+  }
   const expectedAction=manifest.expectedCompletion==="COMPLETED"?"COMPLETE":"REWORK";
   await check("Real completion policy permits expected transition",decision.status===200&&decision.body?.proposal?.action===expectedAction&&decision.body.proposal.facts?.authenticityPassed===true,{action:decision.body?.proposal?.action??null,reason:decision.body?.proposal?.reason??null});
   const expected={route:"INTERNAL",workOrderStatus:manifest.expectedCompletion,...(expectedAction==="COMPLETE"?{reportStatus:"RESOLVED"}:{})};
@@ -178,7 +217,7 @@ export async function runLifecycle({manifest,before,after,adminPassword,demoPass
    await check("Reporter resolution notification persisted",notices.status===200&&notices.body?.items?.some(n=>n.entityId===reportId&&n.type==="REPORT_RESOLVED"));
   }
   await check("All grants cleared; global SHADOW unchanged",await shadow());
-  result.status="PASS";result.scopedLifecycleVerified=true;
+  result.status="PASS";result.scopedLifecycleVerified=true;result.s13Verified=true;
  }catch(e){
   // Preserve run identities for review; never cancel or approve a partly
   // executed lifecycle, never retry an ambiguous mutation automatically.
@@ -201,7 +240,7 @@ async function main(){
  try{validateLifecycle(manifest);}
  catch(e){console.error("Invalid case manifest: "+e.message);process.exitCode=1;return;}
  try{before=await loadFiles(manifest.before,path.dirname(file));after=await loadFiles(manifest.after,path.dirname(file));requireFact(new Set([...before,...after].map(f=>f.sha256)).size===before.length+after.length,"Duplicate before/after evidence.");}
- catch{console.error("Evidence preflight failed: use distinct supported images, 1–5 per group, relative to the manifest, each at most 10 MiB. No network requests made.");process.exitCode=1;return;}
+ catch{console.error("Evidence preflight failed: use distinct supported images, 1-5 per group, relative to the manifest, each at most 10 MiB. No network requests made.");process.exitCode=1;return;}
  try{await writeFile(values.output,"",{flag:"wx",mode:0o600});}
  catch{console.error("Cannot create new output journal. Choose an unused writable file in an existing directory.");process.exitCode=1;return;}
  const save=result=>writeFile(values.output,JSON.stringify(result,null,2),{mode:0o600});
@@ -215,3 +254,4 @@ async function main(){
  console.log(JSON.stringify(result,null,2));if(result.status!=="PASS")process.exitCode=1;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(()=>{console.error("Lifecycle stopped before or during setup. Check the journal; no automatic approval or global activation.");process.exitCode=1;});
+
