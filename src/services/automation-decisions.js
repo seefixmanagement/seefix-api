@@ -286,8 +286,11 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=DEE
   const hold=await inspectionRoutingHold(c,{reportId:job.EntityId,actorId});
   if(hold)return hold;
   if(!proposal.simpleRoutine||proposal.action!=="INTERNAL"){
-   const inspection=await tryInspectionAssignment(c,{reportId:job.EntityId,actorId});
-   if(inspection)return inspection;
+   // A separate inspection is optional, never the default alternative to repair.
+   if(settingBool(await getSetting(c,"AutomaticQualifiedInspectionEnabled",false),false)){
+    const inspection=await tryInspectionAssignment(c,{reportId:job.EntityId,actorId});
+    if(inspection)return inspection;
+   }
    return {status:"HUMAN_REVIEW_REQUIRED",reason:planningReason(proposal).slice(0,1000)};
   }
  }
