@@ -1,13 +1,13 @@
 import { getHybridPlan } from "./automation-hybrid-dispatch.js";
 import { inspectionSchemaReady } from "./qualified-inspection.js";
-import { recommendDispatch } from "./automation-dispatch-matcher.js";
+import { recommendDispatch,recommendEarliestInternalDispatch } from "./automation-dispatch-matcher.js";
 import { ApiError } from "../errors.js";
 import {isTestReport,testReportIdentity,isTestAccount} from "./automation-test-scope.js";
 import {hasReviewMarker} from "./image-quality.js";
 
 // Read current database evidence, not caller/LLM assertions. All callers use a
 // transaction; this is advisory and does not reserve capacity.
-export async function dispatchPreview(client,id) {
+export async function dispatchPreview(client,id,{schedule=false,now=new Date()}={}) {
   const order = (await client.query(`SELECT w.*, rv."Status" AS "ReviewStatus",rv."Decision" AS "ReviewDecision",to_jsonb(r)->>'Notes' AS "ReportEvidenceNotes",
     CASE WHEN rv."FinalUrgency" IN ('Low','Medium') AND r."AiRecommendedUrgency" IN ('Low','Medium') AND r."AiNeedsReview" IS FALSE
       AND r."RiskImmediateDanger" IS FALSE AND r."RiskElectricalExposure" IS FALSE
@@ -49,7 +49,7 @@ export async function dispatchPreview(client,id) {
       JOIN dbo."Users" v ON v."Id"=q."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
       WHERE q."UserId"=u."Id" AND q."RevokedAt" IS NULL AND q."ExpiresAt">now() AND ($2::boolean OR COALESCE(q."EvidenceReference",'') !~* '(demo[[:space:]_-]*only|regression[[:space:]_-]*test|simulated[[:space:]_-]*demo)')),'[]'::jsonb) AS skills,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('AvailableFrom',a."AvailableFrom",'AvailableUntil',a."AvailableUntil",'RevokedAt',a."RevokedAt"))
-      FROM dbo."WorkerAvailability" a WHERE a."UserId"=u."Id" AND a."RevokedAt" IS NULL AND a."AvailableUntil">now()),'[]'::jsonb) AS availability
+      FROM dbo."WorkerAvailability" a JOIN dbo."Users" v ON v."Id"=a."RecordedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE a."UserId"=u."Id" AND a."RevokedAt" IS NULL AND a."AvailableUntil">now()),'[]'::jsonb) AS availability
     ,COALESCE((SELECT jsonb_agg(jsonb_build_object('LeaveFrom',l."LeaveFrom",'LeaveUntil',l."LeaveUntil",'RevokedAt',l."RevokedAt"))
       FROM dbo."WorkerLeave" l WHERE l."UserId"=u."Id" AND l."RevokedAt" IS NULL AND l."LeaveUntil">now()),'[]'::jsonb) AS leave
     FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')`,[id,demoOrder])).rows.filter(u=>isTestAccount(u.Email)===demoOrder);
@@ -58,5 +58,5 @@ export async function dispatchPreview(client,id) {
     for(const w of workers)if(busy.has(w.Id))w.Busy=true;
   }
   const hybrid=await getHybridPlan(client,id);
-  return recommendDispatch({order,requirements,workers,readiness:ready,external,hybrid});
+  return (schedule?recommendEarliestInternalDispatch:recommendDispatch)({order,requirements,workers,readiness:ready,external,hybrid,now});
 }
