@@ -88,7 +88,8 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
    const origin=(await c.query(`SELECT 1 FROM dbo."AuditLogs" WHERE "ActorUserId"=$1 AND "ActorType"='SYSTEM' AND "Action"='AUTOMATION_ROUTING_INTERNAL' AND "EntityType"='REPORT' AND "EntityId"=$2 AND "Metadata"->>'policyVersion'='S06_ROUTINE_POC' LIMIT 1`,[SYSTEM_ACTOR,order.ReportId])).rows[0];
    if(!origin){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","No bounded routine routing record.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
   }
-  const preview=await dispatchPreview(c,order.Id);
+  const scheduleAt=new Date();
+  const preview=await dispatchPreview(c,order.Id,{schedule:simple,now:scheduleAt});
   if(preview.action!=="RECOMMEND_INTERNAL"||!isInternal){
    const status=preview.action==="WAIT_DEPENDENCY"?"WAITING_DEPENDENCY":"HUMAN_REVIEW_REQUIRED";
    await finish(c,job,owner,attempt,status,preview.reason);
@@ -99,9 +100,9 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
     WHERE "Id"=ANY($1::uuid[]) ORDER BY "Id" FOR UPDATE`,[ids])).rows;
   if(control.TestOnly&&members.some(m=>!isTestAccount(m.Email))){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Regression grant cannot reserve non-test personnel.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
   if(members.length!==ids.length||members.some(m=>!m.IsActive))throw new ApiError(409,"Crew changed.","AUTOMATION_STALE_CREW");
-  const refreshed=await dispatchPreview(c,order.Id);
+  const refreshed=await dispatchPreview(c,order.Id,{schedule:simple,now:scheduleAt});
   if(refreshed.action!=="RECOMMEND_INTERNAL"||refreshed.leadUserId!==preview.leadUserId||
-    JSON.stringify([...refreshed.crewUserIds].sort())!==JSON.stringify(ids))throw new ApiError(409,"Crew eligibility changed.","AUTOMATION_STALE_CREW");
+    JSON.stringify([...refreshed.crewUserIds].sort())!==JSON.stringify(ids)||refreshed.plannedStartAt!==preview.plannedStartAt)throw new ApiError(409,"Crew eligibility changed.","AUTOMATION_STALE_CREW");
   // A named Procurement lead must be retained; never substitute a different provider.
   if(order.RouteType==="PROCUREMENT"&&order.ResponsibleLeadUserId&&order.ResponsibleLeadUserId!==preview.leadUserId){
    await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Approved Procurement lead differs from qualified crew.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
@@ -111,6 +112,9 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   }
   const lead=members.find(m=>m.Id===preview.leadUserId);
   await c.query("SELECT set_config('app.user_id',$1,true)",[SYSTEM_ACTOR]);
+  if(simple&&refreshed.plannedStartAt&&Date.parse(refreshed.plannedStartAt)!==Date.parse(order.PlannedStartAt)){
+   await c.query('UPDATE dbo."WorkOrders" SET "PlannedStartAt"=$2 WHERE "Id"=$1 AND "Status"=\'PENDING_ASSIGNMENT\'',[order.Id,refreshed.plannedStartAt]);
+  }
   for(const m of members){
    await c.query('INSERT INTO dbo."DispatchReservations" ("WorkOrderId","UserId","JobId") VALUES ($1,$2,$3)',[order.Id,m.Id,job.Id]);
    await c.query(`INSERT INTO dbo."WorkOrderPeople" ("WorkOrderId","UserId","FullName","RoleOrTrade","Contact","IsLead","Notes")
