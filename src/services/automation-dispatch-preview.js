@@ -1,4 +1,5 @@
 import { getHybridPlan } from "./automation-hybrid-dispatch.js";
+import { inspectionSchemaReady } from "./qualified-inspection.js";
 import { recommendDispatch } from "./automation-dispatch-matcher.js";
 import { ApiError } from "../errors.js";
 import {isTestReport,testReportIdentity,isTestAccount} from "./automation-test-scope.js";
@@ -52,6 +53,10 @@ export async function dispatchPreview(client,id) {
     ,COALESCE((SELECT jsonb_agg(jsonb_build_object('LeaveFrom',l."LeaveFrom",'LeaveUntil',l."LeaveUntil",'RevokedAt',l."RevokedAt"))
       FROM dbo."WorkerLeave" l WHERE l."UserId"=u."Id" AND l."RevokedAt" IS NULL AND l."LeaveUntil">now()),'[]'::jsonb) AS leave
     FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')`,[id])).rows.filter(u=>isTestAccount(u.Email)===demoOrder);
+  if(await inspectionSchemaReady(client)){
+    const busy=new Set((await client.query(`SELECT "AssignedUserId" FROM dbo."InspectionAssignments" WHERE "Status"=\'ASSIGNED\'`)).rows.map(r=>r.AssignedUserId));
+    for(const w of workers)if(busy.has(w.Id))w.Busy=true;
+  }
   const hybrid=await getHybridPlan(client,id);
   return recommendDispatch({order,requirements,workers,readiness:ready,external,hybrid});
 }
