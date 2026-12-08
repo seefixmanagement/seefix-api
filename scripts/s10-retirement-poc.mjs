@@ -95,6 +95,9 @@ try{
  assert.equal((await executeWorkflowJob(paused)).status,"WAITING_DEPENDENCY");
  const auto=await call("PUT","/workflow/control",{mode:"AUTOMATIC"});assert.equal(auto.http,200,JSON.stringify(auto.data));assert.equal(auto.data.automationMode,"AUTOMATIC");
  assert.equal(auto.data.control.ExternalDispatchEnabled,false);assert.equal(auto.data.control.HybridDispatchEnabled,false);assert.equal(auto.data.control.CompletionEnabled,false);
+ const worker="10000000-0000-0000-0000-000000000001";
+ // Disposable CI fixture: the internal-routing case has a qualified repair worker before routing. Availability/readiness are still recorded later.
+ await query('INSERT INTO dbo."WorkerQualifications" ("UserId","SkillId","Proficiency","VerifiedBy","EvidenceReference","ExpiresAt") VALUES ($1,$2,3,$3,\'S06 fixture only\',now()+interval \'1 day\')',[worker,skill,sup]);
  const claimed=await claim("ROUTING",r.id);
  const repeats=await Promise.all([executeWorkflowJob(claimed),executeWorkflowJob(claimed)]);
  assert.equal(repeats.filter(x=>x.executed===true).length,1,JSON.stringify(repeats));
@@ -102,9 +105,6 @@ try{
  const wo=(await query('SELECT * FROM dbo."WorkOrders" WHERE "ReportId"=$1',[r.id])).rows[0];assert.equal(wo.Status,"PENDING_ASSIGNMENT");assert.equal(wo.PlannedCrewSize,1);assert.equal(wo.CreatedBy,SYSTEM_ACTOR);
  const first=await claim("DISPATCH",wo.Id);
  assert.equal((await executeWorkflowJob(first)).status,"WAITING_DEPENDENCY");
- const worker="10000000-0000-0000-0000-000000000001";
- // Existing fixture work orders have no assigned lead. Simulated only.
- await query('INSERT INTO dbo."WorkerQualifications" ("UserId","SkillId","Proficiency","VerifiedBy","EvidenceReference","ExpiresAt") VALUES ($1,$2,3,$3,\'S06 fixture only\',now()+interval \'1 day\')',[worker,skill,sup]);
  await query('INSERT INTO dbo."WorkerAvailability" ("UserId","AvailableFrom","AvailableUntil","RecordedBy") VALUES ($1,now()-interval \'1 hour\',now()+interval \'1 day\',$2)',[worker,sup]);
  await query(`INSERT INTO dbo."DispatchReadiness" ("WorkOrderId","WorkOrderUpdatedAt","MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady","EvidenceReference","VerifiedBy","ExpiresAt") SELECT "Id","UpdatedAt",true,true,true,true,'S06 simulated readiness only',$2,now()+interval '1 day' FROM dbo."WorkOrders" WHERE "Id"=$1`,[wo.Id,sup]);
  const {dispatchPreview}=await import("../src/services/automation-dispatch-preview.js");
