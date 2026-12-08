@@ -29,6 +29,22 @@ async function source(c,id){
  const m=(await c.query(`SELECT * FROM dbo."MaintenanceRequests" WHERE "ReportId"=$1 FOR UPDATE`,[id])).rows[0];
  return {r,m};
 }
+async function reportChanging(c,id){
+ return (await c.query(`SELECT EXISTS(SELECT 1 FROM dbo."AssessmentRegenerationJobs" WHERE "ReportId"=$1 AND "Status" IN ('PENDING','PROCESSING')) OR EXISTS(SELECT 1 FROM dbo."MaintenanceRequestDraftJobs" WHERE "ReportId"=$1 AND "Status" IN ('PENDING','PROCESSING')) AS busy`,[id])).rows[0]?.busy===true;
+}
+export async function activeInspectionForUser(c,id){
+ if(!id||!await inspectionSchemaReady(c))return false;
+ return (await c.query(`SELECT 1 FROM dbo."InspectionAssignments" WHERE "AssignedUserId"=$1 AND "Status"='ASSIGNED' LIMIT 1`,[id])).rowCount>0;
+}
+export async function activeInspectionForReport(c,id){
+ if(!await inspectionSchemaReady(c))return false;
+ return (await c.query(`SELECT 1 FROM dbo."InspectionAssignments" WHERE "ReportId"=$1 AND "Status"='ASSIGNED' LIMIT 1`,[id])).rowCount>0;
+}
+export async function closeReportInspection(c,id,actor,reason){
+ if(!await inspectionSchemaReady(c))return;
+ const rows=(await c.query(`SELECT * FROM dbo."InspectionAssignments" WHERE "ReportId"=$1 AND "Status"='ASSIGNED' FOR UPDATE`,[id])).rows;
+ for(const row of rows)await cancel(c,row,actor,reason);
+}
 async function requirements(c,cats){
  const rows=(await c.query(`SELECT d."Name" AS category,s."Id" AS "SkillId",s."Name" AS "SkillName",i."MinimumProficiencyLevel" AS level
  FROM dbo."InspectionCategorySkills" i JOIN dbo."DamageCategories" d ON d."Id"=i."CategoryId" AND d."IsActive" JOIN dbo."Skills" s ON s."Id"=i."SkillId" AND s."IsActive"
@@ -78,6 +94,7 @@ export async function tryInspectionAssignment(c,{reportId,actorId}){
  if(!await inspectionSchemaReady(c))return null;
  const {r,m}=await source(c,reportId),cats=inspectionEvidence(r,m);
  if(!cats)return null;
+ if(await reportChanging(c,reportId))return {status:"WAITING_DEPENDENCY",reason:"Awaiting current reassessment or draft generation."};
  const location=(await c.query(`SELECT CASE WHEN $1::uuid IS NOT NULL THEN EXISTS(SELECT 1 FROM dbo."FacilityLocations" l JOIN dbo."Buildings" b ON b."Id"=l."BuildingId" AND b."IsActive" WHERE l."Id"=$1 AND l."IsActive") ELSE (SELECT count(*)=1 FROM dbo."Buildings" WHERE "Name"=$2 AND "IsActive") END AS known`,[r.LocationId??null,r.Building??null])).rows[0];
  if(location?.known!==true)return null;
  if((await c.query(`SELECT 1 FROM dbo."ReportDuplicateCandidates" d JOIN dbo."Reports" t ON t."Id"=d."CandidateReportId" WHERE d."SourceReportId"=$1 AND d."Status" IN ('PENDING','CONFIRMED') AND t."Status" NOT IN ('RESOLVED','CANCELLED','NO_ACTION','DUPLICATE') UNION ALL SELECT 1 FROM dbo."RoutingEvidence" WHERE "ReportId"=$1 AND "Kind" IN ('DUPLICATE_VERIFIED','NO_ACTION_VERIFIED') AND "ExpiresAt">now() LIMIT 1`,[r.Id])).rowCount)return null;
@@ -118,7 +135,7 @@ export async function finishInspection(c,id,user,body){
   return cancel(c,row,user.id,reason);
  }
  if(body.action!=="submit"||row.AssignedUserId!==user.id||!eligibleRoles.includes(actor.Role))fail("Only the assigned inspector may submit findings.",403);
- if(row.SourceRevision!==r?.SourceRevision||!inspectionEvidence(r,m))fail("Report changed; supervisor must cancel the old assignment.");
+ if(await reportChanging(c,id)||row.SourceRevision!==r?.SourceRevision||!inspectionEvidence(r,m))fail("Report changed; supervisor must cancel the old assignment.");
  const findings=clean(body.findings,4000),access=clean(body.accessReference,500);
  if(!findings||!access||body.confirmInspectionOnly!==true)fail("Findings, independently verified safe access/authorization reference and inspection-only confirmation required.",400);
  const cats=inspectionEvidence(r,m),skills=await requirements(c,cats);
