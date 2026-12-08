@@ -77,11 +77,12 @@ const routineCategories=new Set(["Building Fixtures and Equipment","Sanitation a
 const unsafeFinding=/\b(?:electri\w*|wiring|wire|socket|fire|smoke|gas|chemical|biohazard|sewage|mold|mould|asbestos|flood\w*|structur\w*|unstable|collapse|broken glass|sharp|ceiling|roof|ladder|height|heavy|powered|motor|machinery|exit|blocked|crack\w*|leak\w*)\b/i;
 function routineFinding(a,category){
  const findings=a?.defect_findings;
- if(!Array.isArray(findings)||!findings.length)return false;
+ if(!Array.isArray(findings)||!findings.length||findings.length>4)return false;
  return findings.every(f=>{
   if(!text(f?.component)||!text(f?.condition)||!f.risk_flags||!["immediate_danger","electrical_exposure","fire_or_smoke_indicator","structural_instability_indicator","active_flooding","blocked_access_or_exit","public_access_exposure"].every(k=>f.risk_flags[k]===false))return false;
   const detail=f.component+" "+f.condition;
-  if(unsafeFinding.test(detail))return false;
+  if(f.category_hint!=null&&f.category_hint!==category)return false;
+  if(unsafeFinding.test(detail)||/\b(?:unknown|uncertain|suspect\w*|contamin\w*|blood|wet|liquid|spill\w*|slip\w*|load-bearing|support|anchor|broken)\b/i.test(detail)||/\b(?:no visible|no dust|no dirt|not loose|not missing|without|appears to|possibly|may be)\b/i.test(f.condition))return false;
   return category==="Sanitation and Environmental"
     ? /\b(?:floor|desk|table|surface|bin|basket)\b/i.test(f.component)&&/\b(?:dust\w*|dirt\w*|litter|trash|rubbish|full|stain\w*)\b/i.test(f.condition)
     : /\b(?:desk|table|cabinet|drawer|cupboard)\b/i.test(f.component)&&/\b(?:handle|knob|screw|fastener)\b/i.test(detail)&&/\b(?:loose|missing)\b/i.test(f.condition);
@@ -92,7 +93,7 @@ export async function routineRoutingDecision(c,r,m,{lock=false}={}){
  const fallback=reason=>({...review(reason),sourceRevision:r.SourceRevision,facts,planning:{routeCandidate:null,nextAction:"HUMAN_REVIEW",blockingReasons:[reason],executionAuthorized:false}});
  if(!routineCategories.has(r.AiCategory)||!facts.facilityIssue||!facts.requestReady||!lowRisk(r)||r.AiAnalysisCertainty!=="High"||hasReviewMarker(r.Notes))return fallback("Only a high-certainty routine facility draft without safety or evidence review is eligible.");
  const a=r.AssessmentJson?.assessment,v=a?.risk_verification;
- if(v?.status!=="evidence_normalized"||v.partial_evidence!==false||v.scope_conflict_corrected!==false||!Array.isArray(v.unsupported_claims)||v.unsupported_claims.length||!routineFinding(a,r.AiCategory))return fallback("Concrete supported routine finding required; unknown or hazardous work needs review.");
+ if(v?.status!=="evidence_normalized"||v.partial_evidence!==false||v.scope_conflict_corrected!==false||v.category_conflict_corrected===true||v.finding_category_conflict===true||!Array.isArray(v.unsupported_claims)||v.unsupported_claims.length||!routineFinding(a,r.AiCategory))return fallback("Concrete supported routine finding required; unknown or hazardous work needs review.");
  const category=(await c.query(`SELECT * FROM dbo."DamageCategories" WHERE "Name"=$1 AND "IsActive" ${lock?"FOR SHARE":""}`,[r.AiCategory])).rows[0];
  if(!category||category.RequiresMaintenanceReview!==false||!text(category.DefaultRequiredService)||!text(category.DefaultRequiredCapability)||m.EffectiveCategory!==r.AiCategory||!["Low","Medium"].includes(m.EffectiveUrgency)||!text(m.ScopeOfWork,10000))return fallback("Active routine category configuration and matching low-risk draft required.");
  const location=(await c.query(`SELECT CASE WHEN $1::uuid IS NOT NULL THEN EXISTS(SELECT 1 FROM dbo."FacilityLocations" l JOIN dbo."Buildings" b ON b."Id"=l."BuildingId" AND b."IsActive" WHERE l."Id"=$1 AND l."IsActive") ELSE (SELECT count(*)=1 FROM dbo."Buildings" WHERE "Name"=$2 AND "IsActive") END AS known`,[r.LocationId??null,r.Building??null])).rows[0];
@@ -105,7 +106,7 @@ export async function routineRoutingDecision(c,r,m,{lock=false}={}){
  const skills=(await c.query(`SELECT "SkillId","IsLeadSkill","IsRequired","MinimumProficiencyLevel" FROM dbo."MaintenanceRequestSkills" WHERE "MaintenanceRequestId"=$1`,[m.Id])).rows;
  if(!requirements.some(s=>s.IsLeadSkill===true)||requirements.some(s=>s.SkillActive!==true||!Number.isInteger(Number(s.MinimumProficiencyLevel))||Number(s.MinimumProficiencyLevel)<1||Number(s.MinimumProficiencyLevel)>5||!skills.some(k=>k.SkillId===s.SkillId&&Number(k.MinimumProficiencyLevel)>=Number(s.MinimumProficiencyLevel)&&(!s.IsRequired||k.IsRequired===true)&&(!s.IsLeadSkill||k.IsLeadSkill===true))))return fallback("Current active category skill mappings must be present in the draft.");
  const hours=Number(m.EstimatedLaborHoursMax),crewMin=Number(m.EstimatedManpowerMin),crewMax=Number(m.EstimatedManpowerMax);
- if(crewMin!==1||crewMax!==1||!Number.isFinite(hours)||hours<=0||hours>24)return fallback("Routine POC requires a supported one-person bounded labor estimate.");
+ if(crewMin!==1||crewMax!==1||!Number.isFinite(hours)||hours<=0||hours>24||(a.defect_findings.length>1&&hours<a.defect_findings.length))return fallback("Bounded routine work requires one qualified worker and a labor allowance covering each distinct finding.");
  const now=Date.now(),target=Date.parse(m.TargetStartAt),start=Number.isFinite(target)&&target>now+60000?target:now+300000;
  const deadline=Date.parse(m.DesiredCompletionAt);
  if(Number.isFinite(deadline)&&deadline<start+hours*3600000)return fallback("Draft deadline cannot accommodate the planned work.");
@@ -214,6 +215,12 @@ export async function recordCompletionSignoff(c,actor,id,b){
 export function visualFacts(assessment,visualResult){
  const m=assessment?.model_response;
  if(!m||typeof m!=="object"||["visible_issue_improved","visible_issue_still_present","insufficient_completion_image","additional_visible_concern"].some(k=>typeof m[k]!=="boolean"))return {visualResult:null,contradictions:true};
+ const coverage=assessment?.evidence_contract;
+ if(coverage?.original_defect_count!==undefined){
+  const n=coverage.original_defect_count, comparisons=m.defect_comparisons;
+  if(!Number.isInteger(n)||n<1||n>4||coverage.reused_before_image!==false||!Array.isArray(comparisons)||comparisons.length!==n||comparisons.some(x=>!Number.isInteger(x?.id)||x.id<1||x.id>n||!["not_visible","improved","remains"].includes(x.outcome))||new Set(comparisons.map(x=>x.id)).size!==n)return {visualResult:null,contradictions:true};
+  if(m.visible_issue_no_longer_observed===true&&comparisons.some(x=>x.outcome!=="not_visible")||comparisons.some(x=>x.outcome==="remains")&&m.visible_issue_still_present!==true)return {visualResult:null,contradictions:true};
+ }
  if(m.insufficient_completion_image||m.additional_visible_concern||m.visible_issue_no_longer_observed===true&&m.visible_issue_still_present)return {visualResult:null,contradictions:true};
  if(m.visible_issue_still_present&&visualResult==="ISSUE_STILL_VISIBLE")return {visualResult:"DEFECT_REMAINS",contradictions:false};
  if(m.visible_issue_improved&&!m.visible_issue_still_present&&m.visible_issue_no_longer_observed===true&&visualResult==="VISIBLE_IMPROVEMENT")return {visualResult:"RESOLVED",contradictions:false};
