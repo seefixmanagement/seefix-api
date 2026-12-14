@@ -246,7 +246,7 @@ export async function assignWorkOrder(client,{id,body={},actorId,allowReassign=t
         type: "WORK_ORDER_ASSIGNED",
         title: "Work Order assigned",
         message:
-          `${assigned.WorkOrderNo} was assigned to you and is ready to start.`,
+          `${assigned.WorkOrderNo} was assigned to you. Confirm work readiness before starting.`,
         deduplicationKey:
           `work-order:${assigned.Id}:assigned:${assigned.AssignedAt?.toISOString?.() || assigned.AssignedAt}`,
         createdAt: assigned.AssignedAt,
