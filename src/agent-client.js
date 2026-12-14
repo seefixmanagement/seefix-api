@@ -85,6 +85,7 @@ async function agentRequest(
 }
 
 export const agentClient = {
+  recommendMaintenanceDecision: (body) => agentRequest("/api/maintenance-decision/recommend",{method:"POST",body,timeoutMs:1500}),
   health: () =>
     agentRequest("/health", {
       auth: false,
