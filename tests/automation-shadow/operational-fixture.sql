@@ -37,3 +37,10 @@ CREATE TABLE dbo."Buildings" ("Id" uuid PRIMARY KEY,"IsActive" boolean);
 CREATE TABLE dbo."FacilityLocations" ("Id" uuid PRIMARY KEY,"IsActive" boolean);
 ALTER TABLE dbo."Reports" ADD COLUMN "AiProcessingTimeMs" integer, ADD COLUMN "AiPromptVersion" text, ADD COLUMN "FinalCategory" text, ADD COLUMN "FinalUrgency" text, ADD COLUMN "ReviewedAt" timestamptz, ADD COLUMN "ReviewedBy" uuid;
 ALTER TABLE dbo."WorkOrders" ADD COLUMN "CompletionAiProcessingTimeMs" integer;
+
+-- External coordinator fixtures reflect the live schema without changing production.
+ALTER TABLE dbo."Skills" ADD COLUMN IF NOT EXISTS "Code" text;
+UPDATE dbo."Skills" SET "Code"='FIXTURE_TECHNICAL' WHERE "Id"='20000000-0000-0000-0000-000000000001';
+INSERT INTO dbo."Skills" ("Id","IsActive","Code") VALUES ('20000000-0000-0000-0000-000000000011',true,'COORD_EXTERNAL_MAINTENANCE'),('20000000-0000-0000-0000-000000000012',true,'COORD_WORK_ORDER_MANAGEMENT');
+ALTER TABLE dbo."ProcurementOutcomes" ADD COLUMN IF NOT EXISTS "ResponsibleLeadContact" text;
+ALTER TABLE dbo."WorkOrders" ADD COLUMN IF NOT EXISTS "StartedBy" uuid,ADD COLUMN IF NOT EXISTS "StartedAt" timestamptz;

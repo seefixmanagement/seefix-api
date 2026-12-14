@@ -115,7 +115,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
     await reserveHybridCrew(c,job,order,preview,()=>dispatchPreview(c,order.Id,{now:scheduleAt}));
    }
    const result=await dispatchExternal(c,{job,order,preview,actorId:SYSTEM_ACTOR,control});
-   await finish(c,job,owner,attempt,"COMPLETED","Approved procurement provider assigned; delivery and acknowledgment remain required.");
+   await finish(c,job,owner,attempt,"COMPLETED","Approved procurement provider and coordinator assigned; actual authorized contractor commencement is recorded by the coordinator.");
    await c.query("COMMIT");return {status:"COMPLETED",executed:true,workOrderId:result.assigned.Id};
   }
   if(preview.action!=="RECOMMEND_INTERNAL"||!isInternal){

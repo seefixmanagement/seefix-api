@@ -26,6 +26,7 @@ const migrations = [
   "2026-12-07-automation-workflow-aging.sql",
   "2026-12-07-automation-reusable-scope.sql",
   "2026-12-07-automation-regression-scope.sql",
+  "2026-12-15-simplify-external-coordinator.sql",
 ];
 const base = {
   ReportImages:"Id ReportId CloudinaryAssetId PublicId Version CreatedAt",

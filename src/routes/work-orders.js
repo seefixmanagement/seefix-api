@@ -190,6 +190,7 @@ router.post("/:id/start", WORK_ROLES, async (req, res, next) => {
       if(!external||external.InternalLeadUserId)await assertAdministrativeStartClearance(c,req.params.id);
       const reference=typeof req.body?.startReference==="string"?req.body.startReference.trim():"";
       if(permission.actorType==="EXTERNAL_COORDINATOR"&&(!reference||reference.length>500||req.body?.confirmSafeStart!==true))throw new ApiError(400,"Confirm actual contractor commencement, approved scope and qualified safety authorization with a reference (1–500 characters).","EXTERNAL_START_REFERENCE_REQUIRED");
+      if(external)await c.query("SELECT set_config('app.external_start_work_order',$1,true),set_config('app.external_start_reference',$2,true)",[order.Id,reference]);
       const result = await c.query(
         `UPDATE "dbo"."WorkOrders" SET "Status"='IN_PROGRESS',"StartedBy"=COALESCE("StartedBy",$2),"StartedAt"=COALESCE("StartedAt",NOW()),"UpdatedAt"=NOW() WHERE "Id"=$1 AND "Status"='ASSIGNED' RETURNING *`,
         [req.params.id, req.user.id],

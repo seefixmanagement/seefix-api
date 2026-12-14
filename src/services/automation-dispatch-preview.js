@@ -1,3 +1,4 @@
+import { administrativeExternalPreview } from "./automation-external-dispatch.js";
 import { qualifiedCoordinatorRecommendation } from "./coordinator-matching.js";
 import { validAdministrativeClearance } from "./administrative-internal-readiness.js";
 import { getHybridPlan } from "./automation-hybrid-dispatch.js";
@@ -27,6 +28,11 @@ export async function dispatchPreview(client,id,{schedule=false,now=new Date()}=
     WHERE w."Id"=$1`,[id])).rows[0];
   if(!order) throw new ApiError(404,"Work Order was not found.","WORK_ORDER_NOT_FOUND");
   if(hasReviewMarker(order.ReportEvidenceNotes))return {action:"HUMAN_REVIEW",reason:"Report contains explicitly unverified evidence; independent human dispatch only.",executionAllowed:false};
+  // External coordination follows the approved Procurement outcome, not an internal repair-readiness form.
+  if(order.RouteType==="PROCUREMENT"&&["AGENCY","CONTRACTOR","INDIVIDUAL","GROUP"].includes(order.ExecutionType)){
+   const simpleExternal=await administrativeExternalPreview(client,order);
+   if(simpleExternal)return simpleExternal;
+  }
   const ready=(await client.query(`SELECT d.* FROM dbo."DispatchReadiness" d
     JOIN dbo."Users" u ON u."Id"=d."VerifiedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
     WHERE d."WorkOrderId"=$1 AND EXISTS (SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"=d."WorkOrderId" AND w."UpdatedAt"=d."WorkOrderUpdatedAt")`,[id])).rows[0];

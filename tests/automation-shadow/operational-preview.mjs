@@ -34,9 +34,9 @@ try {
  await c.query('UPDATE dbo."WorkerLeave" SET "RevokedAt"=now() WHERE "Id"=$1',[leave.Id]);
  assert.equal((await expect(internal,"RECOMMEND_INTERNAL")).leadUserId,worker);
  await expect(external,"WAIT_DEPENDENCY");
- await c.query(`INSERT INTO dbo."ExternalCoordination" ("WorkOrderId","ProcurementOutcomeId","WorkOrderUpdatedAt","CoordinatorUserId","DeliveryChannel","EvidenceReference","VerifiedBy","ExpiresAt")
- SELECT "Id","ProcurementOutcomeId","UpdatedAt",$2,'EMAIL','fixture',$2,now()+interval '5 hours' FROM dbo."WorkOrders" WHERE "Id"=$1`,[external,supervisor]);
- assert.equal((await expect(external,"RECOMMEND_EXTERNAL")).party,"Fixture Contractor");
+ await c.query(`INSERT INTO dbo."WorkerQualifications" ("UserId","SkillId","Proficiency","EvidenceReference","VerifiedBy","ExpiresAt") SELECT $1,"Id",3,'Verified fixture coordination',$2,now()+interval '5 hours' FROM dbo."Skills" WHERE "Code" IN ('COORD_EXTERNAL_MAINTENANCE','COORD_WORK_ORDER_MANAGEMENT')`,[worker,supervisor]);
+ const externalMatch=await expect(external,"RECOMMEND_EXTERNAL");
+ assert.equal(externalMatch.party,"Fixture Contractor");assert.equal(externalMatch.coordinatorUserId,worker);
  await c.query(`UPDATE dbo."WorkOrders" SET "UpdatedAt"="UpdatedAt"+interval '1 second' WHERE "Id"=$1`,[internal]);
  await expect(internal,"WAIT_DEPENDENCY");
  assert.equal((await c.query(`SELECT count(*)::int AS n FROM dbo."WorkOrders" WHERE "Id" IN ($1,$2) AND "Status"='PENDING_ASSIGNMENT'`,[internal,external])).rows[0].n,2);

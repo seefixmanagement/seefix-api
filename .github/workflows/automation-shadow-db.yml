@@ -152,6 +152,7 @@ jobs:
       - run: node tests/automation-shadow/operational-api.mjs
       - run: node tests/automation-shadow/workflow-concurrency.mjs
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/automation-shadow/dispatch-business-fixture.sql
+      - run: node tests/automation-shadow/external-coordinator-fallback.mjs
       # Old global approval/external/hybrid/multi-crew execution expectations are
       # historical (pre-S10 main 5e0410a), not active POC acceptance requirements.
       - run: node tests/automation-shadow/image-authenticity.mjs
