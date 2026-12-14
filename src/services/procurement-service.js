@@ -126,7 +126,7 @@ export async function ensureProcurementHandoff(
   };
 }
 
-async function insertHandoff(client,maintenanceRequestId,submittedBy,pack){
+async function insertHandoff(client,maintenanceRequestId,submittedBy,pack,{internalCoordinationOnly=false}={}){
       const locked = await client.query(
         `SELECT
            mr.*,
@@ -222,8 +222,8 @@ async function insertHandoff(client,maintenanceRequestId,submittedBy,pack){
           maintenanceRequestId,
           row.MaintenanceReviewId,
           revision.rows[0]?.Id || null,
-          config.procurementToEmails,
-          config.procurementCcEmails,
+          internalCoordinationOnly?[]:config.procurementToEmails,
+          internalCoordinationOnly?[]:config.procurementCcEmails,
           pack.emailSubject || null,
           pack.emailMessage || null,
           JSON.stringify(pack.requestSnapshot || {}),
@@ -287,7 +287,7 @@ async function insertHandoff(client,maintenanceRequestId,submittedBy,pack){
         },
       );
 
-      if (config.procurementToEmails.length) {
+      if (!internalCoordinationOnly && config.procurementToEmails.length) {
         await insertOutbox(client, {
           aggregateType: "PROCUREMENT_HANDOFF",
           aggregateId: created.Id,
@@ -309,8 +309,8 @@ async function insertHandoff(client,maintenanceRequestId,submittedBy,pack){
       return created;
 
 }
-export async function createProcurementHandoffInTransaction(client,requestId,actorId){
+export async function createProcurementHandoffInTransaction(client,requestId,actorId,options={}){
  const pack=await fallbackPackage(requestId,client.query.bind(client));
- const handoff=await insertHandoff(client,requestId,actorId,pack);
+ const handoff=await insertHandoff(client,requestId,actorId,pack,options);
  return {handoff,created:true,packageSource:"deterministic_fallback"};
 }
