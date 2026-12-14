@@ -1,3 +1,4 @@
+import { administrativeInternal } from "../services/administrative-internal-readiness.js";
 import { Router } from "express";
 import { query, withTransaction } from "../database.js";
 import { ApiError } from "../errors.js";
@@ -81,7 +82,7 @@ router.delete("/workers/:id/leave/:leaveId",async(req,res,next)=>{try{
 }catch(e){next(e);}});
 router.get("/work-orders/:id/readiness",async(req,res,next)=>{try{
  const id=uuid(req.params.id);res.set("Cache-Control","no-store");
- const r=await query(`SELECT w."Id",w."Status",w."RouteType",w."ExecutionType",w."UpdatedAt",w."PlannedStartAt",w."PlannedLaborHours",w."PlannedCrewSize",d."WorkOrderUpdatedAt"=w."UpdatedAt" AS "CurrentRevision",to_jsonb(d) AS readiness
+ const r=await query(`SELECT w."Id",w."Status",w."RouteType",w."ExecutionType",w."UpdatedAt",w."PlannedStartAt",w."PlannedLaborHours",w."PlannedCrewSize",d."WorkOrderUpdatedAt"=w."UpdatedAt" AS "CurrentRevision",COALESCE((SELECT to_jsonb(rv)->>'AgentPromptVersion'='administrative-internal-v1' FROM dbo."MaintenanceReviews" rv WHERE rv."Id"=w."MaintenanceReviewId"),false) AS "AdministrativeInternal",to_jsonb(d) AS readiness
  FROM dbo."WorkOrders" w LEFT JOIN dbo."DispatchReadiness" d ON d."WorkOrderId"=w."Id" WHERE w."Id"=$1`,[id]);
  if(!r.rows[0])throw new ApiError(404,"Work Order not found.","WORK_ORDER_NOT_FOUND");
  const departments=(await query(`SELECT DISTINCT "DepartmentOrTrade" AS name FROM dbo."Users" WHERE "IsActive" AND "Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR') AND NULLIF(btrim("DepartmentOrTrade"),'') IS NOT NULL ORDER BY name`)).rows.map(x=>x.name);
@@ -127,6 +128,18 @@ router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
   const changed=(await c.query(`UPDATE dbo."WorkOrders" SET "PlannedStartAt"=$2,"PlannedLaborHours"=$3,"PlannedCrewSize"=$4,"UpdatedAt"=clock_timestamp() WHERE "Id"=$1 RETURNING *`,[id,start,hours,crew])).rows[0];
   await audit(c,req.user.id,"AUTOMATION_DISPATCH_PLAN","WORK_ORDER",id,{plannedStartAt:w.PlannedStartAt,plannedLaborHours:w.PlannedLaborHours,plannedCrewSize:w.PlannedCrewSize},{plannedStartAt:changed.PlannedStartAt,plannedLaborHours:changed.PlannedLaborHours,plannedCrewSize:changed.PlannedCrewSize});
  }
+ const administrative=await administrativeInternal(c,w.MaintenanceReviewId);
+ let clearance=null,scope=null;
+ if(administrative&&checks.every(Boolean)){
+  if(typeof b.expectedUpdatedAt!=="string")fail("Current work order revision required.");
+  clearance=evidence(b.safetyClearanceReference);
+  if(/(demo[\s_-]*only|simulat|regression[\s_-]*test)/i.test(clearance))fail("Actual qualified site authorization required; simulated clearance is not accepted.");
+  if(typeof b.verifiedScopeOfWork!=="string"||!b.verifiedScopeOfWork.trim()||b.verifiedScopeOfWork.trim().length>4000)fail("Verified corrective scope required (max 4000 characters).");
+  scope=b.verifiedScopeOfWork.trim();
+  const current=(await c.query('SELECT "PlannedStartAt","PlannedLaborHours","PlannedCrewSize" FROM dbo."WorkOrders" WHERE "Id"=$1',[id])).rows[0];
+  if(!current.PlannedStartAt||Date.parse(current.PlannedStartAt)<=Date.now()||!(Number(current.PlannedLaborHours)>0)||!Number.isInteger(Number(current.PlannedCrewSize))||Number(current.PlannedCrewSize)<1)fail("Record the verified future work plan before confirming readiness.");
+  await c.query('UPDATE dbo."WorkOrders" SET "Instructions"=$2,"UpdatedAt"=clock_timestamp() WHERE "Id"=$1',[id,scope]);
+ }
  const old=(await c.query(`SELECT * FROM dbo."DispatchReadiness" WHERE "WorkOrderId"=$1`,[id])).rows[0];
  let department=null;
  const hasDepartment=Object.hasOwn(b,"requiredDepartment");
@@ -141,6 +154,7 @@ router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
  SELECT "Id","UpdatedAt",$2,$3,$4,$5,$6,$7,$8 FROM dbo."WorkOrders" WHERE "Id"=$1
  ON CONFLICT ("WorkOrderId") DO UPDATE SET "WorkOrderUpdatedAt"=EXCLUDED."WorkOrderUpdatedAt","MaterialsReady"=EXCLUDED."MaterialsReady","EquipmentReady"=EXCLUDED."EquipmentReady","AccessReady"=EXCLUDED."AccessReady","AuthorizationReady"=EXCLUDED."AuthorizationReady","EvidenceReference"=EXCLUDED."EvidenceReference","VerifiedBy"=EXCLUDED."VerifiedBy","VerifiedAt"=now(),"ExpiresAt"=EXCLUDED."ExpiresAt" RETURNING *`,[id,...checks,evidence(b.evidenceReference),req.user.id,expires(b.expiresAt)])).rows[0];
  if(hasDepartment&&await departmentReady(c))v=(await c.query(`UPDATE dbo."DispatchReadiness" SET "RequiredDepartment"=$2 WHERE "WorkOrderId"=$1 RETURNING *`,[id,department])).rows[0];
+ if(administrative)v=(await c.query('UPDATE dbo."DispatchReadiness" SET "SafetyClearanceReference"=$2,"VerifiedScopeOfWork"=$3 WHERE "WorkOrderId"=$1 RETURNING *',[id,clearance,scope])).rows[0];
  await audit(c,req.user.id,"AUTOMATION_DISPATCH_READINESS","WORK_ORDER",id,old,v);return v;});res.json({readiness:row});
 }catch(e){next(e);}});
 router.get("/work-orders/:id/external-coordination",async(req,res,next)=>{try{
