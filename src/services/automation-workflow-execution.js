@@ -153,7 +153,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
    reason:simple?"Automatic qualified internal dispatch":"Automation automatic internal dispatch; approval "+control.ApprovalReference
   }});
   if(administrative){
-   await c.query('UPDATE dbo."DispatchReadiness" SET "WorkOrderUpdatedAt"=$2 WHERE "WorkOrderId"=$1',[order.Id,assigned.UpdatedAt]);
+   await c.query('UPDATE dbo."DispatchReadiness" d SET "WorkOrderUpdatedAt"=w."UpdatedAt" FROM dbo."WorkOrders" w WHERE d."WorkOrderId"=$1 AND w."Id"=d."WorkOrderId"',[order.Id]);
   }
   for(const m of members.filter(m=>m.Id!==lead.Id))await createNotification(c,{userId:m.Id,type:"WORK_ORDER_ASSIGNED",title:"Work Order crew assignment",
    message:assigned.WorkOrderNo+" was assigned to your crew. Coordinate with the responsible lead.",
