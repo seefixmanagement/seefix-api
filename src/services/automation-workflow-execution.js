@@ -88,7 +88,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   const priorCrew=(await c.query('SELECT 1 FROM dbo."WorkOrderPeople" WHERE "WorkOrderId"=$1 LIMIT 1',[order.Id])).rows[0];
   if(priorCrew){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Existing crew records require review.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
   if(simple&&internalRoute){
-   const origin=(await c.query(`SELECT "Metadata" FROM dbo."AuditLogs" WHERE "ActorUserId"=$1 AND "ActorType"='SYSTEM' AND "Action"='AUTOMATION_ROUTING_INTERNAL' AND "EntityType"='REPORT' AND "EntityId"=$2 AND "Metadata"->>'policyVersion' IN ('S06_ROUTINE_POC','CAPABILITY_APPROVED_V1','BOUNDED_REPAIR_V1') ORDER BY "CreatedAt" DESC LIMIT 1`,[SYSTEM_ACTOR,order.ReportId])).rows[0]?.Metadata;
+   const origin=(await c.query(`SELECT "Metadata" FROM dbo."AuditLogs" a WHERE "ActorUserId"=$1 AND "ActorType"='SYSTEM' AND "Action"='AUTOMATION_ROUTING_INTERNAL' AND "EntityType"='REPORT' AND "EntityId"=$2 AND "Metadata"->>'policyVersion' IN ('S06_ROUTINE_POC','CAPABILITY_APPROVED_V1','BOUNDED_REPAIR_V1') ORDER BY (to_jsonb(a)->>'CreatedAt')::timestamptz DESC NULLS LAST LIMIT 1`,[SYSTEM_ACTOR,order.ReportId])).rows[0]?.Metadata;
    let eligible=origin?.policyVersion==="S06_ROUTINE_POC"&&Number(order.PlannedCrewSize)===1;
    if(origin?.policyVersion==="BOUNDED_REPAIR_V1"){
     const current=(await c.query(`SELECT r."AiNeedsReview",r."AssessmentJson",m."AgentRecommendationJson",m."Status" FROM dbo."Reports" r JOIN dbo."MaintenanceRequests" m ON m."Id"=$2 AND m."ReportId"=r."Id" WHERE r."Id"=$1`,[order.ReportId,order.MaintenanceRequestId])).rows[0];
