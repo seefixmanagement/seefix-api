@@ -63,6 +63,10 @@ async function run(sql, params = [], tx = null) {
   if (sql.includes('UNION ALL SELECT 1 FROM "dbo"."WorkOrderImages"')) {
     return db.attached.has(params[0]) ? { rows: [{}], rowCount: 1 } : none;
   }
+  if(sql.includes('SELECT "IsActive","Role" FROM dbo."Users" WHERE "Id"=$1')){
+    const user=Object.values(USERS).find(u=>u.id===params[0]);
+    return user?{rows:[{IsActive:true,Role:user.role}],rowCount:1}:none;
+  }
   if (/FROM "dbo"\."Users" WHERE "Id"=\$1/.test(sql)) {
     const user = Object.values(USERS).find((u) => u.id === params[0]);
     return { rows: [{ ...user, isActive: true, credentialsVersion: 0 }], rowCount: 1 };
