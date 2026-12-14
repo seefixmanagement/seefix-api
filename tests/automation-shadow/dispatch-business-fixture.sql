@@ -1,5 +1,5 @@
 -- Additional business workflow tables for the disposable execution acceptance test.
-ALTER TABLE dbo."Reports" ADD COLUMN "ReporterId" uuid;
+ALTER TABLE dbo."Reports" ADD COLUMN IF NOT EXISTS "ReporterId" uuid;
 UPDATE dbo."Reports" SET "ReporterId"='10000000-0000-0000-0000-000000000003';
 ALTER TABLE dbo."WorkOrders" ADD COLUMN "AssignedPartyName" text,ADD COLUMN "ResponsibleLeadContact" text,ADD COLUMN "ResponsibleLeadEmail" text,ADD COLUMN "AssignedBy" uuid;
 ALTER TABLE dbo."WorkOrderPeople" ADD COLUMN "FullName" text,ADD COLUMN "RoleOrTrade" text,ADD COLUMN "Contact" text,ADD COLUMN "IsLead" boolean,ADD COLUMN "Notes" text;

@@ -44,3 +44,6 @@ UPDATE dbo."Skills" SET "Code"='FIXTURE_TECHNICAL' WHERE "Id"='20000000-0000-000
 INSERT INTO dbo."Skills" ("Id","IsActive","Code") VALUES ('20000000-0000-0000-0000-000000000011',true,'COORD_EXTERNAL_MAINTENANCE'),('20000000-0000-0000-0000-000000000012',true,'COORD_WORK_ORDER_MANAGEMENT');
 ALTER TABLE dbo."ProcurementOutcomes" ADD COLUMN IF NOT EXISTS "ResponsibleLeadContact" text;
 ALTER TABLE dbo."WorkOrders" ADD COLUMN IF NOT EXISTS "StartedBy" uuid,ADD COLUMN IF NOT EXISTS "StartedAt" timestamptz;
+-- Coordinator matching uses the actual reporter identity to distinguish production and regression scope.
+ALTER TABLE dbo."Reports" ADD COLUMN IF NOT EXISTS "ReporterId" uuid;
+UPDATE dbo."Reports" SET "ReporterId"='10000000-0000-0000-0000-000000000003' WHERE "ReporterId" IS NULL;
