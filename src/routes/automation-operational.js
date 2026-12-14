@@ -94,8 +94,9 @@ router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
  const id=uuid(req.params.id),b=req.body??{},checks=["materialsReady","equipmentReady","accessReady","authorizationReady"].map(k=>bool(b[k]));
  const row=await withTransaction(req.user.id,async c=>{await c.query("SELECT pg_advisory_xact_lock(83731006)");const w=(await c.query('SELECT * FROM dbo."WorkOrders" WHERE "Id"=$1 FOR UPDATE',[id])).rows[0];
  const externalAdministrative=w?.Status==="ASSIGNED"&&await administrativeExternal(c,w);
- const internalAssigned=w?.Status==="ASSIGNED"&&w.RouteType==="INTERNAL"&&w.ExecutionType==="INTERNAL";
- if(!w||(w.Status!=="PENDING_ASSIGNMENT"&&!externalAdministrative&&!internalAssigned))throw new ApiError(409,"Pending assignment or assigned coordination order required.","INVALID_WORK_ORDER_STATE");
+ const directInternal=w?.RouteType==="INTERNAL"&&w.ExecutionType==="INTERNAL";
+ if(directInternal&&w.Status==="ASSIGNED")throw new ApiError(409,"Internal work does not require an execution clearance record.","INTERNAL_CLEARANCE_NOT_REQUIRED");
+ if(!w||(w.Status!=="PENDING_ASSIGNMENT"&&!externalAdministrative))throw new ApiError(409,"Pending assignment or assigned coordination order required.","INVALID_WORK_ORDER_STATE");
  if(b.expectedUpdatedAt!==undefined && (typeof b.expectedUpdatedAt!=="string"||Date.parse(b.expectedUpdatedAt)!==new Date(w.UpdatedAt).getTime()))throw new ApiError(409,"Work Order changed. Refresh readiness before saving.","AUTOMATION_STALE_WORK_ORDER");
  // A demonstration may simulate scheduling and readiness only for its own
  // internal order, not for real maintenance. The same eligibility and dispatch
@@ -133,7 +134,7 @@ router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
   const changed=(await c.query(`UPDATE dbo."WorkOrders" SET "PlannedStartAt"=$2,"PlannedLaborHours"=$3,"PlannedCrewSize"=$4,"UpdatedAt"=clock_timestamp() WHERE "Id"=$1 RETURNING *`,[id,start,hours,crew])).rows[0];
   await audit(c,req.user.id,"AUTOMATION_DISPATCH_PLAN","WORK_ORDER",id,{plannedStartAt:w.PlannedStartAt,plannedLaborHours:w.PlannedLaborHours,plannedCrewSize:w.PlannedCrewSize},{plannedStartAt:changed.PlannedStartAt,plannedLaborHours:changed.PlannedLaborHours,plannedCrewSize:changed.PlannedCrewSize});
  }
- const administrative=externalAdministrative||internalAssigned||await administrativeInternal(c,w.MaintenanceReviewId);
+ const administrative=externalAdministrative||await administrativeInternal(c,w.MaintenanceReviewId);
  let clearance=null,scope=null;
  if(administrative&&checks.every(Boolean)){
   if(typeof b.expectedUpdatedAt!=="string")fail("Current work order revision required.");

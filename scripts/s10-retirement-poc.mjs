@@ -116,7 +116,8 @@ try{
  const count=async(sql,args)=>(await query(sql,args)).rows[0].n;
  assert.equal(await count('SELECT count(*)::int AS n FROM dbo."DispatchReadiness" WHERE "WorkOrderId"=$1',[wo.Id]),0);
  const {assertAdministrativeStartClearance}=await import("../src/services/administrative-internal-readiness.js");
- await assert.rejects(()=>tx(c=>assertAdministrativeStartClearance(c,wo.Id)),e=>e.code==="ADMINISTRATIVE_WORK_NOT_READY");
+ await tx(c=>assertAdministrativeStartClearance(c,wo.Id));
+ assert.equal((await get("WorkOrders",wo.Id)).Status,"ASSIGNED");
  assert.equal(await count('SELECT count(*)::int AS n FROM dbo."WorkOrders" WHERE "ReportId"=$1',[r.id]),1);
  assert.equal(await count('SELECT count(*)::int AS n FROM dbo."WorkOrderPeople" WHERE "WorkOrderId"=$1',[wo.Id]),1);
  assert.equal(await count('SELECT count(*)::int AS n FROM dbo."DispatchReservations" WHERE "WorkOrderId"=$1',[wo.Id]),1);
