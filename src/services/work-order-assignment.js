@@ -1,3 +1,4 @@
+import { administrativeInternal } from "./administrative-internal-readiness.js";
 import { ApiError } from "../errors.js";
 import { notifyReporterForWorkOrder, notifyResponsibleLeadForWorkOrder } from "./notifications.js";
 
@@ -28,6 +29,10 @@ export async function assignWorkOrder(client,{id,body={},actorId,allowReassign=t
       `Work Order cannot be assigned from ${row.Status}.`,
       "INVALID_WORK_ORDER_STATE",
     );
+  }
+
+  if(allowReassign&&await administrativeInternal(client,row.MaintenanceReviewId)){
+    throw new ApiError(409,"Coordination-only order requires verified dispatch readiness and qualified automatic crew matching before assignment.","ADMINISTRATIVE_DISPATCH_REQUIRED");
   }
 
   const assignedPartyName = String(
