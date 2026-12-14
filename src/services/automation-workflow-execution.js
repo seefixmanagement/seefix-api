@@ -2,7 +2,7 @@ import { administrativeInternal } from "./administrative-internal-readiness.js";
 import { executeDecision,decisionSchemaReady } from "./automation-decisions.js";
 import { pool } from "../database.js";
 import { ApiError } from "../errors.js";
-import { dispatchExternal } from "./automation-external-dispatch.js";
+import { dispatchExternal,administrativeExternalPreview } from "./automation-external-dispatch.js";
 import { reserveHybridCrew } from "./automation-hybrid-dispatch.js";
 import { dispatchPreview } from "./automation-dispatch-preview.js";
 import { assignWorkOrder } from "./work-order-assignment.js";
@@ -107,7 +107,8 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
    if(!eligible){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","No current approved automatic routing scope.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
   }
   const scheduleAt=new Date();
-  const preview=await dispatchPreview(c,order.Id,{schedule:simple,now:scheduleAt});
+  let preview=await dispatchPreview(c,order.Id,{schedule:simple,now:scheduleAt});
+  if(simple&&procurementRoute&&!isInternal&&!["RECOMMEND_EXTERNAL","RECOMMEND_HYBRID"].includes(preview.action))preview=await administrativeExternalPreview(c,order)??preview;
   if(procurementRoute&&!isInternal&&["RECOMMEND_EXTERNAL","RECOMMEND_HYBRID"].includes(preview.action)){
    if(preview.action==="RECOMMEND_HYBRID"){
     if(!control.HybridDispatchEnabled){await finish(c,job,owner,attempt,"WAITING_DEPENDENCY","Hybrid dispatch is disabled.");await c.query("COMMIT");return {status:"WAITING_DEPENDENCY"};}
