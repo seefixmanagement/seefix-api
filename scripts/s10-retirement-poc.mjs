@@ -94,7 +94,7 @@ try{
  const paused=await claim("ROUTING",r.id);
  assert.equal((await executeWorkflowJob(paused)).status,"WAITING_DEPENDENCY");
  const auto=await call("PUT","/workflow/control",{mode:"AUTOMATIC"});assert.equal(auto.http,200,JSON.stringify(auto.data));assert.equal(auto.data.automationMode,"AUTOMATIC");
- assert.equal(auto.data.control.ExternalDispatchEnabled,false);assert.equal(auto.data.control.HybridDispatchEnabled,false);assert.equal(auto.data.control.CompletionEnabled,false);
+ assert.equal(auto.data.control.ExternalDispatchEnabled,true);assert.equal(auto.data.control.HybridDispatchEnabled,true);assert.equal(auto.data.control.CompletionEnabled,false);
  const worker="10000000-0000-0000-0000-000000000001";
  // Disposable CI fixture: the internal-routing case has a qualified repair worker before routing. Availability/readiness are still recorded later.
  await query('INSERT INTO dbo."WorkerQualifications" ("UserId","SkillId","Proficiency","VerifiedBy","EvidenceReference","ExpiresAt") VALUES ($1,$2,3,$3,\'S06 fixture only\',now()+interval \'1 day\')',[worker,skill,sup]);
