@@ -1,3 +1,4 @@
+import { qualifiedCoordinatorRecommendation } from "./coordinator-matching.js";
 import { validAdministrativeClearance } from "./administrative-internal-readiness.js";
 import { getHybridPlan } from "./automation-hybrid-dispatch.js";
 import { recommendDispatch,recommendEarliestInternalDispatch } from "./automation-dispatch-matcher.js";
@@ -58,5 +59,7 @@ export async function dispatchPreview(client,id,{schedule=false,now=new Date()}=
       FROM dbo."WorkerLeave" l WHERE l."UserId"=u."Id" AND l."RevokedAt" IS NULL AND l."LeaveUntil">now()),'[]'::jsonb) AS leave
     FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')`,[id,demoOrder])).rows.filter(u=>isTestAccount(u.Email)===demoOrder);
   const hybrid=await getHybridPlan(client,id);
-  return (schedule?recommendEarliestInternalDispatch:recommendDispatch)({order,requirements,workers,readiness:ready,external,hybrid,now});
+  const recommendation=(schedule?recommendEarliestInternalDispatch:recommendDispatch)({order,requirements,workers,readiness:ready,external,hybrid,now});
+  if(["RECOMMEND_EXTERNAL","RECOMMEND_HYBRID"].includes(recommendation.action))return qualifiedCoordinatorRecommendation(client,order,recommendation,{now});
+  return recommendation;
 }
