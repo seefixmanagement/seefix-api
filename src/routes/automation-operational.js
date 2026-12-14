@@ -1,3 +1,4 @@
+import { coordinatorCandidates,REQUIRED_COORDINATION_SKILLS } from "../services/coordinator-matching.js";
 import { administrativeInternal,administrativeExternal } from "../services/administrative-internal-readiness.js";
 import { Router } from "express";
 import { query, withTransaction } from "../database.js";
@@ -162,11 +163,11 @@ router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
 }catch(e){next(e);}});
 router.get("/work-orders/:id/external-coordination",async(req,res,next)=>{try{
  const id=uuid(req.params.id);
- const order=(await query('SELECT "Id","Status","RouteType","ExecutionType","UpdatedAt","ProcurementOutcomeId" FROM dbo."WorkOrders" WHERE "Id"=$1',[id])).rows[0];
+ const order=(await query('SELECT "Id","ReportId","Status","RouteType","ExecutionType","UpdatedAt","ProcurementOutcomeId","ResponsibleLeadUserId" FROM dbo."WorkOrders" WHERE "Id"=$1',[id])).rows[0];
  if(!order)throw new ApiError(404,"Work Order not found.","WORK_ORDER_NOT_FOUND");
  const coordination=(await query('SELECT * FROM dbo."ExternalCoordination" WHERE "WorkOrderId"=$1',[id])).rows[0]??null;
- const users=(await query(`SELECT "Id" AS id,"FullName" AS name,"Role" AS role FROM dbo."Users" WHERE "IsActive" AND "Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR') ORDER BY "FullName","Id"`)).rows;
- res.set("Cache-Control","no-store");res.json({order,coordination,users});
+ const users=await coordinatorCandidates({query},order);
+ res.set("Cache-Control","no-store");res.json({order,coordination,users,requiredSkillCodes:REQUIRED_COORDINATION_SKILLS,minimumProficiency:2});
 }catch(e){next(e);}});
 router.put("/work-orders/:id/external-coordination",async(req,res,next)=>{try{
  const id=uuid(req.params.id),b=req.body??{},coordinator=uuid(b.coordinatorUserId);
@@ -175,6 +176,7 @@ router.put("/work-orders/:id/external-coordination",async(req,res,next)=>{try{
  if(typeof b.expectedUpdatedAt==="string"&&Date.parse(b.expectedUpdatedAt)!==new Date(w.UpdatedAt).getTime())throw new ApiError(409,"Work order changed. Refresh coordination before saving.","AUTOMATION_STALE_WORK_ORDER");
  if(w.RouteType!=="PROCUREMENT"||!w.ProcurementOutcomeId||!["AGENCY","CONTRACTOR","INDIVIDUAL","GROUP"].includes(w.ExecutionType))fail("External Procurement outcome required.");
  await worker(c,coordinator);
+ if(!(await coordinatorCandidates(c,w,{preferredId:coordinator})).length)fail("Coordinator requires verified coordination skills at level 2+, a current shift, no approved leave and no conflicting repair assignment.");
  const old=(await c.query(`SELECT * FROM dbo."ExternalCoordination" WHERE "WorkOrderId"=$1`,[id])).rows[0];
  const v=(await c.query(`INSERT INTO dbo."ExternalCoordination" ("WorkOrderId","ProcurementOutcomeId","WorkOrderUpdatedAt","CoordinatorUserId","DeliveryChannel","EvidenceReference","VerifiedBy","ExpiresAt")
  SELECT "Id","ProcurementOutcomeId","UpdatedAt",$2,$3,$4,$5,$6 FROM dbo."WorkOrders" WHERE "Id"=$1
