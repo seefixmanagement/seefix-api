@@ -7,7 +7,7 @@ import { buildRoutingPlan,planningReason } from "./automation-routing-planning.j
 import {scopeApproved} from "./automation-reusable-scope.js";
 import {DEEPAI_SCREENING_VERSION} from "./automation-image-authenticity.js";
 import {hasReviewMarker} from "./image-quality.js";
-import {isTestApproval,isTestReport,testReportIdentity} from "./automation-test-scope.js";
+import {isTestApproval,isTestReport,testReportIdentity,isTestAccount} from "./automation-test-scope.js";
 import {config} from "../config.js";
 import { evaluatePolicy,POLICY } from "./automation-policy.js";
 import { activePolicy,retrieveCapability } from "./automation-policy-governance.js";
@@ -290,12 +290,12 @@ async function verifiedDisposition(c,r,detectorVersion){
 // Administrative routing is not a site clearance, repair authorization, supplier
 // award or permission to spend. Uncertain but actionable hazards may be sent
 // to the internal procurement queue to establish a qualified service scope.
-async function administrativeProcurement(c,r,m){
+async function administrativeCoordination(c,r,m){
  const a=r.AssessmentJson?.assessment,d=m.AgentRecommendationJson;
  if(r.Status!=="PENDING_REVIEW"||r.AgentStatus!=="COMPLETED"||r.ScopeDecision!=="Facility Issue"||m.Status!=="DRAFT"||
  !a||!d||d.sourceAssessmentPromptVersion!==r.AiPromptVersion||!isDeepStrictEqual(d.defectFindings,a.defect_findings)||
  !Array.isArray(a.defect_findings)||!a.defect_findings.length||!text(r.AiCategory)||m.EffectiveCategory!==r.AiCategory||
- !["Low","Medium","High","Critical"].includes(r.AiRecommendedUrgency)||!settingBool(await getSetting(c,"AutoCreateProcurementHandoffAfterReview",true),true))return null;
+ !["Low","Medium","High","Critical"].includes(r.AiRecommendedUrgency) )return null;
  if(!a.defect_findings.every(f=>text(f?.component,1500)&&text(f?.condition,2500)))return null;
  if(!(r.AiNeedsReview===true||a.field_safety_review_required===true||risks.some(k=>r[k]===true)))return null;
  const category=(await c.query('SELECT "Name","DefaultRequiredCapability" FROM dbo."DamageCategories" WHERE "Name"=$1 AND "IsActive"',[r.AiCategory])).rows[0];
@@ -308,10 +308,38 @@ async function administrativeProcurement(c,r,m){
  const busy=(await c.query(`SELECT EXISTS(SELECT 1 FROM dbo."AssessmentRegenerationJobs" WHERE "ReportId"=$1 AND "Status" IN ('PENDING','PROCESSING')) OR EXISTS(SELECT 1 FROM dbo."MaintenanceRequestDraftJobs" WHERE "ReportId"=$1 AND "Status" IN ('PENDING','PROCESSING')) AS busy`,[r.Id])).rows[0]?.busy;
  if(busy)return null;
  const electrical=r.RiskElectricalExposure===true||r.RiskFireOrSmokeIndicator===true||r.AiCategory==="Electrical and Fire Safety";
+ // Match every affected trade against current verified qualifications, independently
+ // of urgency. Availability and workload are scheduling facts, not reasons to buy services.
+ const categories=[...new Set([r.AiCategory,...a.defect_findings.map(f=>f.category_hint??r.AiCategory),...(electrical?["Electrical and Fire Safety"]:[])])];
+ const requirements=(await c.query(`SELECT d."Name" AS category,k."SkillId",s."Name" AS "SkillName",s."IsActive" AS "SkillActive",k."MinimumProficiencyLevel",k."IsRequired",k."IsLeadSkill"
+ FROM dbo."DamageCategories" d JOIN dbo."CategorySkillRequirements" k ON k."CategoryId"=d."Id"
+ JOIN dbo."Skills" s ON s."Id"=k."SkillId" WHERE d."Name"=ANY($1::text[]) AND d."IsActive" AND (k."IsRequired" OR k."IsLeadSkill")`,[categories])).rows;
+ const identity=await testReportIdentity(c,r.Id);
+ const demo=isTestReport(identity);
+ const quals=(await c.query(`SELECT q."UserId",q."SkillId",q."Proficiency",u."Email",q."EvidenceReference",
+ EXISTS(SELECT 1 FROM dbo."WorkerAvailability" a JOIN dbo."Users" v ON v."Id"=a."RecordedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE a."UserId"=u."Id" AND a."RevokedAt" IS NULL AND a."AvailableUntil">now()) AS "HasShift"
+ FROM dbo."WorkerQualifications" q JOIN dbo."Users" u ON u."Id"=q."UserId" AND u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')
+ JOIN dbo."Users" v ON v."Id"=q."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
+ WHERE q."RevokedAt" IS NULL AND q."ExpiresAt">now() AND q."SkillId"=ANY($1::uuid[])`,[requirements.map(k=>k.SkillId)])).rows.filter(q=>isTestAccount(q.Email)===demo&&(demo||!/(demo[\s_-]*only|regression[\s_-]*test|simulated[\s_-]*demo)/i.test(q.EvidenceReference??"")));
+ const covers=(q,k)=>q.SkillId===k.SkillId&&Number(q.Proficiency)>=Number(k.MinimumProficiencyLevel);
+ const mappingComplete=categories.every(cat=>requirements.some(k=>k.category===cat&&k.IsLeadSkill))&&requirements.every(k=>k.SkillActive&&Number(k.MinimumProficiencyLevel)>=1&&Number(k.MinimumProficiencyLevel)<=5);
+ const missing=requirements.filter(k=>!quals.some(q=>covers(q,k)));
+ const leadRequirements=requirements.filter(k=>k.IsLeadSkill);
+ const leads=[...new Set(quals.map(q=>q.UserId))].filter(id=>leadRequirements.every(k=>quals.some(q=>q.UserId===id&&covers(q,k))));
+ const internal=mappingComplete&&!missing.length&&leads.length>0&&!hasReviewMarker(r.Notes);
+ const capabilityFacts={categories,skillMappingComplete:mappingComplete,requiredSkills:requirements.map(k=>({skillId:k.SkillId,name:k.SkillName,minimum:k.MinimumProficiencyLevel})),missingSkills:missing.map(k=>k.SkillName),qualifiedLeadCount:leads.length,qualifiedLeadsWithRecordedShift:leads.filter(id=>quals.some(q=>q.UserId===id&&q.HasShift)).length,internalCapabilityVerified:internal,resourceReadiness:"UNVERIFIED"};
+ if(internal&&settingBool(await getSetting(c,"AutoCreateInternalWorkOrderAfterReview",true),true)){
+  const reason="Verified internal qualifications cover the reported trades. Internal coordination selected; actual repair scope, schedule, resources and safety authorization must be established before dispatch.";
+  return {action:"INTERNAL",reason,simpleAdministrative:true,ruleIds:["ADMINISTRATIVE_INTERNAL_V1"],sourceRevision:r.SourceRevision,requiredSkills:requirements,
+   facts:{assessmentComplete:true,facilityIssue:true,requestReady:true,safetyReviewRequired:true,repairScopeSupported:false,administrativeOnly:true,...capabilityFacts},
+   body:{decision:"INTERNAL",decisionReason:reason,requiredService:"Internal maintenance coordination — "+r.AiCategory,requiredCapability:categories.join("; "),scopeOfWork:"Coordinate qualified internal maintenance for the reported concern. Establish exact affected area, actual repair scope, duplicate status, required resources and site safety before work. No physical repair or site entry authorized by this preliminary work order.",safetyRequirements:"Retain all assessment safety alerts and follow site safety/emergency procedures. Qualified personnel must establish safe conditions and approved repair scope before dispatch.",preliminaryMaterialsNotes:"Materials, equipment and quantities not yet established.",estimatedLaborHoursMin:null,estimatedLaborHoursMax:null,estimatedManpowerMin:null,estimatedManpowerMax:null,estimatedDurationDaysMin:null,estimatedDurationDaysMax:null,targetStartAt:null,desiredCompletionAt:null},
+   planning:{routeCandidate:"INTERNAL",nextAction:"WAIT_VERIFIED_DISPATCH_READINESS",blockingReasons:["Verified repair scope, schedule and safe-work readiness not established"],executionAuthorized:false}};
+ }
+ if(!settingBool(await getSetting(c,"AutoCreateProcurementHandoffAfterReview",true),true))return null;
  const reason="Actionable facility concern requires qualified service coordination; uncertain scope or safety prevents automatic repair authorization, not administrative routing.";
  const scope="Coordinate qualified technical services to establish and address the reported "+r.AiCategory+" concern"+(electrical?", including possible electrical/fire hazards":"")+". AI observations are preliminary, not confirmed engineering findings. Confirm exact location, affected trades, actual scope, safe access, materials and cost before approval. Check possible duplicate incidents before any commitment. No purchase, supplier award, site entry or physical repair is authorized by this request.";
  return {action:"PROCUREMENT",reason,simpleAdministrative:true,ruleIds:["ADMINISTRATIVE_PROCUREMENT_V1"],sourceRevision:r.SourceRevision,
- facts:{assessmentComplete:true,facilityIssue:true,requestReady:true,safetyReviewRequired:true,repairScopeSupported:false,procurementRequired:true,administrativeOnly:true},
+ facts:{assessmentComplete:true,facilityIssue:true,requestReady:true,safetyReviewRequired:true,repairScopeSupported:false,procurementRequired:true,administrativeOnly:true,...capabilityFacts},
  body:{decision:"PROCUREMENT",decisionReason:reason,requiredService:"Qualified maintenance service coordination — "+r.AiCategory,requiredCapability:category.DefaultRequiredCapability+(electrical&&r.AiCategory!=="Electrical and Fire Safety"?"; qualified electrical/fire-system expertise also required":""),scopeOfWork:scope,safetyRequirements:"Retain all assessment safety alerts. Restrict access as appropriate and follow site emergency procedures. Qualified personnel must establish safe conditions and approved scope before any physical work.",preliminaryMaterialsNotes:"No materials or quantities authorized. Procurement to verify actual requirements before purchase.",estimatedLaborHoursMin:null,estimatedLaborHoursMax:null,estimatedManpowerMin:null,estimatedManpowerMax:null,estimatedDurationDaysMin:null,estimatedDurationDaysMax:null,targetStartAt:null,desiredCompletionAt:null},
  planning:{routeCandidate:"PROCUREMENT",nextAction:"PROCUREMENT_SERVICE_COORDINATION",blockingReasons:["Physical repair authorization not established"],executionAuthorized:false}};
 }
@@ -326,7 +354,7 @@ export async function maintenanceDecision(c,r,m,{detectorVersion=DEEPAI_SCREENIN
  if(["INTERNAL","PROCUREMENT","WAIT_DEPENDENCY"].includes(bounded.action))return bounded;
  const approved=await routingDecision(c,r.Id,{lock,detectorVersion,capabilityOnly:true});
  if(["INTERNAL","PROCUREMENT"].includes(approved.action))return {...approved,simpleCapability:true};
- const coordination=await administrativeProcurement(c,r,m);
+ const coordination=await administrativeCoordination(c,r,m);
  if(coordination)return coordination;
  return bounded.reason==="Current supported repair draft and skill mapping are required."?proposal:bounded;
 }
@@ -335,7 +363,7 @@ export async function maintenanceDecision(c,r,m,{detectorVersion=DEEPAI_SCREENIN
 // retain the independently validated deterministic decision, and record its
 // source truthfully rather than claiming the Rust model ran.
 async function decisionRecommendation(c,proposal){
- if(proposal.simpleAdministrative)return {source:"SYSTEM_POLICY",recommendation:{action:proposal.action,reason:proposal.reason,version:"administrative-procurement-v1",execution_authorized:false},facts:proposal.facts};
+ if(proposal.simpleAdministrative)return {source:"SYSTEM_POLICY",recommendation:{action:proposal.action,reason:proposal.reason,version:proposal.action==="INTERNAL"?"administrative-internal-v1":"administrative-procurement-v1",execution_authorized:false},facts:proposal.facts};
  const facts={assessment_complete:true,safety_review_required:false,evidence_supported:true,
   verified_duplicate:proposal.action==="DUPLICATE",verified_no_action:proposal.action==="NO_ACTION",
   repair_scope_supported:["INTERNAL","PROCUREMENT"].includes(proposal.action),
@@ -403,6 +431,13 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=DEE
  await c.query("SELECT set_config('app.user_id',$1,true)",[actorId]);
  let result;
  if(routing){
+  if(proposal.simpleAdministrative&&proposal.action==="INTERNAL"){
+   const m=await draftFor(c,job.EntityId,true);
+   for(const k of proposal.requiredSkills){
+    await c.query(`INSERT INTO dbo."MaintenanceRequestSkills" ("MaintenanceRequestId","SkillId","SkillName","MinimumProficiencyLevel","IsRequired","IsLeadSkill","Source","Notes") VALUES ($1,$2,$3,$4,$5,$6,'CATEGORY_REFERENCE','Required trade from current category mapping')
+     ON CONFLICT ("MaintenanceRequestId","SkillName") DO UPDATE SET "SkillId"=EXCLUDED."SkillId","MinimumProficiencyLevel"=GREATEST(dbo."MaintenanceRequestSkills"."MinimumProficiencyLevel",EXCLUDED."MinimumProficiencyLevel"),"IsRequired"=dbo."MaintenanceRequestSkills"."IsRequired" OR EXCLUDED."IsRequired","IsLeadSkill"=dbo."MaintenanceRequestSkills"."IsLeadSkill" OR EXCLUDED."IsLeadSkill"`,[m.Id,k.SkillId,k.SkillName,k.MinimumProficiencyLevel,k.IsRequired,k.IsLeadSkill]);
+   }
+  }
   const reviewed=await reviewReportInTransaction(c,{id:job.EntityId,actorId,body:proposal.body});
   if(reviewed.replay)throw new ApiError(409,"Report already reviewed.","AUTOMATION_STALE_REPORT");
   // Older database fixtures and deployments remain compatible.
@@ -421,6 +456,6 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=DEE
   else result={review:reviewed.maintenanceReview};
  }else if(proposal.action==="COMPLETE")result=await completeWorkOrderInTransaction(c,{id:job.EntityId,actorId,automated:true});
  else result=await reworkWorkOrderInTransaction(c,{id:job.EntityId,actorId,reason:"Approved completion policy: submitted evidence shows defect remains.",automated:true});
- await audit(c,actorId,"AUTOMATION_"+job.TaskType+"_"+proposal.action,routing?"REPORT":"WORK_ORDER",job.EntityId,{jobId:String(job.Id),revision:job.RevisionKey,sourceRevision:proposal.sourceRevision,policyVersion:proposal.simpleRoutine?"S06_ROUTINE_POC":proposal.simpleCapability?"CAPABILITY_APPROVED_V1":proposal.simpleBounded?"BOUNDED_REPAIR_V1":proposal.simpleDisposition?"VERIFIED_INCIDENT_DISPOSITION":proposal.simpleAdministrative?"ADMINISTRATIVE_PROCUREMENT_V1":POLICY.version,ruleIds:proposal.ruleIds,approvalReference:control.ApprovalReference,capabilityId:proposal.capabilityId??null,policyApprovalId:proposal.policyApprovalId??null,facts:proposal.facts,signoffId:proposal.signoff?.InspectorUserId??null},true);
- return {status:"COMPLETED",reason:proposal.simpleAdministrative?"Procurement coordination queued; physical repair and spending remain unauthorized.":(proposal.simpleRoutine?"Routine category executed ":"Approved policy executed ")+proposal.action+".",executed:true,action:proposal.action,result};
+ await audit(c,actorId,"AUTOMATION_"+job.TaskType+"_"+proposal.action,routing?"REPORT":"WORK_ORDER",job.EntityId,{jobId:String(job.Id),revision:job.RevisionKey,sourceRevision:proposal.sourceRevision,policyVersion:proposal.simpleRoutine?"S06_ROUTINE_POC":proposal.simpleCapability?"CAPABILITY_APPROVED_V1":proposal.simpleBounded?"BOUNDED_REPAIR_V1":proposal.simpleDisposition?"VERIFIED_INCIDENT_DISPOSITION":proposal.simpleAdministrative?(proposal.action==="INTERNAL"?"ADMINISTRATIVE_INTERNAL_V1":"ADMINISTRATIVE_PROCUREMENT_V1"):POLICY.version,ruleIds:proposal.ruleIds,approvalReference:control.ApprovalReference,capabilityId:proposal.capabilityId??null,policyApprovalId:proposal.policyApprovalId??null,facts:proposal.facts,signoffId:proposal.signoff?.InspectorUserId??null},true);
+ return {status:"COMPLETED",reason:proposal.simpleAdministrative?(proposal.action==="INTERNAL"?"Internal coordination work order created; awaiting verified dispatch readiness.":"Procurement coordination queued; physical repair and spending remain unauthorized."):(proposal.simpleRoutine?"Routine category executed ":"Approved policy executed ")+proposal.action+".",executed:true,action:proposal.action,result};
 }
