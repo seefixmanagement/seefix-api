@@ -287,6 +287,35 @@ async function verifiedDisposition(c,r,detectorVersion){
  return {action,body,reason:body.decisionReason,ruleIds:["VERIFIED_INCIDENT_DISPOSITION"],facts:{assessmentComplete:true,safetyReviewRequired:false,authenticityPassed:true,duplicateConfirmed:action==="DUPLICATE",noActionVerified:action==="NO_ACTION"},sourceRevision:r.SourceRevision,simpleDisposition:true};
 }
 
+// Administrative routing is not a site clearance, repair authorization, supplier
+// award or permission to spend. Uncertain but actionable hazards may be sent
+// to the internal procurement queue to establish a qualified service scope.
+async function administrativeProcurement(c,r,m){
+ const a=r.AssessmentJson?.assessment,d=m.AgentRecommendationJson;
+ if(r.Status!=="PENDING_REVIEW"||r.AgentStatus!=="COMPLETED"||r.ScopeDecision!=="Facility Issue"||m.Status!=="DRAFT"||
+ !a||!d||d.sourceAssessmentPromptVersion!==r.AiPromptVersion||!isDeepStrictEqual(d.defectFindings,a.defect_findings)||
+ !Array.isArray(a.defect_findings)||!a.defect_findings.length||!text(r.AiCategory)||m.EffectiveCategory!==r.AiCategory||
+ !["Low","Medium","High","Critical"].includes(r.AiRecommendedUrgency)||!settingBool(await getSetting(c,"AutoCreateProcurementHandoffAfterReview",true),true))return null;
+ if(!a.defect_findings.every(f=>text(f?.component,1500)&&text(f?.condition,2500)))return null;
+ if(!(r.AiNeedsReview===true||a.field_safety_review_required===true||risks.some(k=>r[k]===true)))return null;
+ const category=(await c.query('SELECT "Name","DefaultRequiredCapability" FROM dbo."DamageCategories" WHERE "Name"=$1 AND "IsActive"',[r.AiCategory])).rows[0];
+ if(!category||!text(category.DefaultRequiredCapability))return null;
+ const location=(await c.query(`SELECT CASE WHEN $1::uuid IS NOT NULL THEN EXISTS(SELECT 1 FROM dbo."FacilityLocations" l JOIN dbo."Buildings" b ON b."Id"=l."BuildingId" AND b."IsActive" WHERE l."Id"=$1 AND l."IsActive") ELSE (SELECT count(*)=1 FROM dbo."Buildings" WHERE "Name"=$2 AND "IsActive") END AS known`,[r.LocationId??null,r.Building??null])).rows[0]?.known;
+ if(!location)return null;
+ // A confirmed active duplicate must never create a second service request.
+ const duplicate=(await c.query(`SELECT 1 FROM dbo."ReportDuplicateCandidates" d JOIN dbo."Reports" t ON t."Id"=d."CandidateReportId" WHERE d."SourceReportId"=$1 AND d."Status"='CONFIRMED' AND t."Status" NOT IN ('RESOLVED','CANCELLED','NO_ACTION','DUPLICATE') LIMIT 1`,[r.Id])).rowCount>0;
+ if(duplicate)return null;
+ const busy=(await c.query(`SELECT EXISTS(SELECT 1 FROM dbo."AssessmentRegenerationJobs" WHERE "ReportId"=$1 AND "Status" IN ('PENDING','PROCESSING')) OR EXISTS(SELECT 1 FROM dbo."MaintenanceRequestDraftJobs" WHERE "ReportId"=$1 AND "Status" IN ('PENDING','PROCESSING')) AS busy`,[r.Id])).rows[0]?.busy;
+ if(busy)return null;
+ const electrical=r.RiskElectricalExposure===true||r.RiskFireOrSmokeIndicator===true||r.AiCategory==="Electrical and Fire Safety";
+ const reason="Actionable facility concern requires qualified service coordination; uncertain scope or safety prevents automatic repair authorization, not administrative routing.";
+ const scope="Coordinate qualified technical services to establish and address the reported "+r.AiCategory+" concern"+(electrical?", including possible electrical/fire hazards":"")+". AI observations are preliminary, not confirmed engineering findings. Confirm exact location, affected trades, actual scope, safe access, materials and cost before approval. Check possible duplicate incidents before any commitment. No purchase, supplier award, site entry or physical repair is authorized by this request.";
+ return {action:"PROCUREMENT",reason,simpleAdministrative:true,ruleIds:["ADMINISTRATIVE_PROCUREMENT_V1"],sourceRevision:r.SourceRevision,
+ facts:{assessmentComplete:true,facilityIssue:true,requestReady:true,safetyReviewRequired:true,repairScopeSupported:false,procurementRequired:true,administrativeOnly:true},
+ body:{decision:"PROCUREMENT",decisionReason:reason,requiredService:"Qualified maintenance service coordination — "+r.AiCategory,requiredCapability:category.DefaultRequiredCapability+(electrical&&r.AiCategory!=="Electrical and Fire Safety"?"; qualified electrical/fire-system expertise also required":""),scopeOfWork:scope,safetyRequirements:"Retain all assessment safety alerts. Restrict access as appropriate and follow site emergency procedures. Qualified personnel must establish safe conditions and approved scope before any physical work.",preliminaryMaterialsNotes:"No materials or quantities authorized. Procurement to verify actual requirements before purchase.",estimatedLaborHoursMin:null,estimatedLaborHoursMax:null,estimatedManpowerMin:null,estimatedManpowerMax:null,estimatedDurationDaysMin:null,estimatedDurationDaysMax:null,targetStartAt:null,desiredCompletionAt:null},
+ planning:{routeCandidate:"PROCUREMENT",nextAction:"PROCUREMENT_SERVICE_COORDINATION",blockingReasons:["Physical repair authorization not established"],executionAuthorized:false}};
+}
+
 export async function maintenanceDecision(c,r,m,{detectorVersion=DEEPAI_SCREENING_VERSION,lock=false}={}){
  const disposition=await verifiedDisposition(c,r,detectorVersion);
  if(disposition)return disposition;
@@ -297,6 +326,8 @@ export async function maintenanceDecision(c,r,m,{detectorVersion=DEEPAI_SCREENIN
  if(["INTERNAL","PROCUREMENT","WAIT_DEPENDENCY"].includes(bounded.action))return bounded;
  const approved=await routingDecision(c,r.Id,{lock,detectorVersion,capabilityOnly:true});
  if(["INTERNAL","PROCUREMENT"].includes(approved.action))return {...approved,simpleCapability:true};
+ const coordination=await administrativeProcurement(c,r,m);
+ if(coordination)return coordination;
  return bounded.reason==="Current supported repair draft and skill mapping are required."?proposal:bounded;
 }
 
@@ -304,6 +335,7 @@ export async function maintenanceDecision(c,r,m,{detectorVersion=DEEPAI_SCREENIN
 // retain the independently validated deterministic decision, and record its
 // source truthfully rather than claiming the Rust model ran.
 async function decisionRecommendation(c,proposal){
+ if(proposal.simpleAdministrative)return {source:"SYSTEM_POLICY",recommendation:{action:proposal.action,reason:proposal.reason,version:"administrative-procurement-v1",execution_authorized:false},facts:proposal.facts};
  const facts={assessment_complete:true,safety_review_required:false,evidence_supported:true,
   verified_duplicate:proposal.action==="DUPLICATE",verified_no_action:proposal.action==="NO_ACTION",
   repair_scope_supported:["INTERNAL","PROCUREMENT"].includes(proposal.action),
@@ -331,7 +363,7 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=DEE
  const candidate=(await c.query('SELECT 1 FROM dbo."AutomationWorkflowCandidates" WHERE task=$1 AND entity=$2 AND revision=$3',[job.TaskType,job.EntityId,job.RevisionKey])).rows[0];
  if(!candidate)return {status:"SUPERSEDED",reason:"Source revision changed; no action taken."};
  if(simple){
-  if(!proposal.simpleRoutine&&!proposal.simpleCapability&&!proposal.simpleBounded&&!proposal.simpleDisposition){
+  if(!proposal.simpleRoutine&&!proposal.simpleCapability&&!proposal.simpleBounded&&!proposal.simpleDisposition&&!proposal.simpleAdministrative){
    return {status:"HUMAN_REVIEW_REQUIRED",reason:planningReason(proposal).slice(0,1000)};
   }
  }
@@ -385,10 +417,10 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=DEE
     result.workOrder=(await c.query('UPDATE dbo."WorkOrders" SET "PlannedCrewSize"=$2,"UpdatedAt"=clock_timestamp() WHERE "Id"=$1 AND "Status"=\'PENDING_ASSIGNMENT\' RETURNING *',[result.workOrder.Id,proposal.crewSize??1])).rows[0];
    }
   }
-  else if(proposal.action==="PROCUREMENT")result=await createProcurementHandoffInTransaction(c,reviewed.maintenanceRequestId,actorId);
+  else if(proposal.action==="PROCUREMENT")result=await createProcurementHandoffInTransaction(c,reviewed.maintenanceRequestId,actorId,{internalCoordinationOnly:proposal.simpleAdministrative===true});
   else result={review:reviewed.maintenanceReview};
  }else if(proposal.action==="COMPLETE")result=await completeWorkOrderInTransaction(c,{id:job.EntityId,actorId,automated:true});
  else result=await reworkWorkOrderInTransaction(c,{id:job.EntityId,actorId,reason:"Approved completion policy: submitted evidence shows defect remains.",automated:true});
- await audit(c,actorId,"AUTOMATION_"+job.TaskType+"_"+proposal.action,routing?"REPORT":"WORK_ORDER",job.EntityId,{jobId:String(job.Id),revision:job.RevisionKey,sourceRevision:proposal.sourceRevision,policyVersion:proposal.simpleRoutine?"S06_ROUTINE_POC":proposal.simpleCapability?"CAPABILITY_APPROVED_V1":proposal.simpleBounded?"BOUNDED_REPAIR_V1":proposal.simpleDisposition?"VERIFIED_INCIDENT_DISPOSITION":POLICY.version,ruleIds:proposal.ruleIds,approvalReference:control.ApprovalReference,capabilityId:proposal.capabilityId??null,policyApprovalId:proposal.policyApprovalId??null,facts:proposal.facts,signoffId:proposal.signoff?.InspectorUserId??null},true);
- return {status:"COMPLETED",reason:(proposal.simpleRoutine?"Routine category executed ":"Approved policy executed ")+proposal.action+".",executed:true,action:proposal.action,result};
+ await audit(c,actorId,"AUTOMATION_"+job.TaskType+"_"+proposal.action,routing?"REPORT":"WORK_ORDER",job.EntityId,{jobId:String(job.Id),revision:job.RevisionKey,sourceRevision:proposal.sourceRevision,policyVersion:proposal.simpleRoutine?"S06_ROUTINE_POC":proposal.simpleCapability?"CAPABILITY_APPROVED_V1":proposal.simpleBounded?"BOUNDED_REPAIR_V1":proposal.simpleDisposition?"VERIFIED_INCIDENT_DISPOSITION":proposal.simpleAdministrative?"ADMINISTRATIVE_PROCUREMENT_V1":POLICY.version,ruleIds:proposal.ruleIds,approvalReference:control.ApprovalReference,capabilityId:proposal.capabilityId??null,policyApprovalId:proposal.policyApprovalId??null,facts:proposal.facts,signoffId:proposal.signoff?.InspectorUserId??null},true);
+ return {status:"COMPLETED",reason:proposal.simpleAdministrative?"Procurement coordination queued; physical repair and spending remain unauthorized.":(proposal.simpleRoutine?"Routine category executed ":"Approved policy executed ")+proposal.action+".",executed:true,action:proposal.action,result};
 }
