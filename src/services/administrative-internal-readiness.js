@@ -20,7 +20,9 @@ export function validAdministrativeClearance(order,ready,now=new Date()){
 }
 export async function assertAdministrativeStartClearance(c,id,{order:existingOrder}={}){
  const order=existingOrder??(await c.query('SELECT * FROM dbo."WorkOrders" WHERE "Id"=$1 FOR UPDATE',[id])).rows[0];
- if(!order||(!await administrativeInternal(c,order.MaintenanceReviewId)&&!await administrativeExternal(c,order)))return;
+ if(!order)return;
+ const leadOnly=order.RouteType==="INTERNAL"&&order.ExecutionType==="INTERNAL"&&(await c.query(`SELECT EXISTS(SELECT 1 FROM dbo."AuditLogs" a WHERE a."EntityType"='WORK_ORDER' AND a."EntityId"=$1 AND a."Action"='AUTOMATION_DISPATCH_INTERNAL' AND a."Metadata"->>'assignmentOnly'='true') AS eligible`,[id])).rows[0]?.eligible===true;
+ if(!leadOnly&&!await administrativeInternal(c,order.MaintenanceReviewId)&&!await administrativeExternal(c,order))return;
  const ready=(await c.query(`SELECT d.* FROM dbo."DispatchReadiness" d JOIN dbo."Users" u ON u."Id"=d."VerifiedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE d."WorkOrderId"=$1`,[id])).rows[0];
  const hours=Number(order.PlannedLaborHours),start=time(order.PlannedStartAt);
  if(!validAdministrativeClearance(order,ready)||!Number.isFinite(start)||start>Date.now()||!Number.isFinite(hours)||hours<=0||time(ready.ExpiresAt)<Date.now()+hours*3600000)

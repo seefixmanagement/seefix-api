@@ -2,14 +2,14 @@ import { administrativeExternalPreview } from "./automation-external-dispatch.js
 import { qualifiedCoordinatorRecommendation } from "./coordinator-matching.js";
 import { validAdministrativeClearance } from "./administrative-internal-readiness.js";
 import { getHybridPlan } from "./automation-hybrid-dispatch.js";
-import { recommendDispatch,recommendEarliestInternalDispatch } from "./automation-dispatch-matcher.js";
+import { recommendDispatch,recommendEarliestInternalDispatch,recommendInternalLead } from "./automation-dispatch-matcher.js";
 import { ApiError } from "../errors.js";
 import {isTestReport,testReportIdentity,isTestAccount} from "./automation-test-scope.js";
 import {hasReviewMarker} from "./image-quality.js";
 
 // Read current database evidence, not caller/LLM assertions. All callers use a
 // transaction; this is advisory and does not reserve capacity.
-export async function dispatchPreview(client,id,{schedule=false,now=new Date()}={}) {
+export async function dispatchPreview(client,id,{schedule=false,now=new Date(),assignmentOnly=false}={}) {
   const order = (await client.query(`SELECT w.*, rv."Status" AS "ReviewStatus",rv."Decision" AS "ReviewDecision",to_jsonb(r)->>'Notes' AS "ReportEvidenceNotes", COALESCE(to_jsonb(rv)->>'AgentPromptVersion'='administrative-internal-v1',false) AS "AdministrativeInternal",
     CASE WHEN rv."FinalUrgency" IN ('Low','Medium') AND r."AiRecommendedUrgency" IN ('Low','Medium') AND r."AiNeedsReview" IS FALSE
       AND r."RiskImmediateDanger" IS FALSE AND r."RiskElectricalExposure" IS FALSE
@@ -33,14 +33,15 @@ export async function dispatchPreview(client,id,{schedule=false,now=new Date()}=
    const simpleExternal=await administrativeExternalPreview(client,order);
    if(simpleExternal)return simpleExternal;
   }
-  const ready=(await client.query(`SELECT d.* FROM dbo."DispatchReadiness" d
+  const leadOnly=assignmentOnly&&order.RouteType==="INTERNAL"&&order.ExecutionType==="INTERNAL";
+  const ready=leadOnly?null:(await client.query(`SELECT d.* FROM dbo."DispatchReadiness" d
     JOIN dbo."Users" u ON u."Id"=d."VerifiedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
     WHERE d."WorkOrderId"=$1 AND EXISTS (SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"=d."WorkOrderId" AND w."UpdatedAt"=d."WorkOrderUpdatedAt")`,[id])).rows[0];
-  if(order.AdministrativeInternal===true){
+  if(!leadOnly&&order.AdministrativeInternal===true){
    if(!validAdministrativeClearance(order,ready,now))return {action:"WAIT_DEPENDENCY",reason:"Internal maintenance selected; awaiting verified repair scope, plan and site clearance in dispatch readiness.",executionAllowed:false};
    order.SafetyReviewRequired=false;
   }
-  const external=(await client.query(`SELECT e.*,u."Role" AS "CoordinatorRole",u."IsActive" AS "CoordinatorActive"
+  const external=leadOnly?null:(await client.query(`SELECT e.*,u."Role" AS "CoordinatorRole",u."IsActive" AS "CoordinatorActive"
     FROM dbo."ExternalCoordination" e JOIN dbo."Users" u ON u."Id"=e."CoordinatorUserId"
     JOIN dbo."Users" v ON v."Id"=e."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
     WHERE e."WorkOrderId"=$1 AND EXISTS (SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"=e."WorkOrderId" AND w."UpdatedAt"=e."WorkOrderUpdatedAt")`,[id])).rows[0];
@@ -64,6 +65,7 @@ export async function dispatchPreview(client,id,{schedule=false,now=new Date()}=
     ,COALESCE((SELECT jsonb_agg(jsonb_build_object('LeaveFrom',l."LeaveFrom",'LeaveUntil',l."LeaveUntil",'RevokedAt',l."RevokedAt"))
       FROM dbo."WorkerLeave" l WHERE l."UserId"=u."Id" AND l."RevokedAt" IS NULL AND l."LeaveUntil">now()),'[]'::jsonb) AS leave
     FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')`,[id,demoOrder])).rows.filter(u=>isTestAccount(u.Email)===demoOrder);
+  if(leadOnly)return recommendInternalLead({order,requirements,workers,now});
   const hybrid=await getHybridPlan(client,id);
   const recommendation=(schedule?recommendEarliestInternalDispatch:recommendDispatch)({order,requirements,workers,readiness:ready,external,hybrid,now});
   if(["RECOMMEND_EXTERNAL","RECOMMEND_HYBRID"].includes(recommendation.action))return qualifiedCoordinatorRecommendation(client,order,recommendation,{now});

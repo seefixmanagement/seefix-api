@@ -95,3 +95,17 @@ export function recommendEarliestInternalDispatch(input) {
   }
   return last??wait("No qualified available crew fits a permitted schedule.");
 }
+
+// Assignment is coordination, not a scheduled repair or safety clearance.
+export function recommendInternalLead({order,requirements=[],workers=[],now=new Date()}) {
+ const at=time(now);
+ if(!Number.isFinite(at)||order?.Status!=="PENDING_ASSIGNMENT"||order.RouteType!=="INTERNAL"||order.ExecutionType!=="INTERNAL"||order.ReviewStatus!=="COMPLETED"||order.ReviewDecision!=="INTERNAL")return review("Authorized pending internal order required.");
+ const required=requirements.filter(r=>r.IsRequired===true||r.IsLeadSkill===true);
+ if(!required.length||required.some(r=>!r.SkillId||r.SkillActive!==true||!level(r.MinimumProficiencyLevel)))return review("Required skill mapping is incomplete.");
+ const eligible=workers.filter(w=>w.IsActive===true&&roles.has(w.Role)&&w.Busy===false&&required.every(r=>w.skills?.some(s=>s.SkillId===r.SkillId&&level(s.Proficiency)&&Number(s.Proficiency)>=Number(r.MinimumProficiencyLevel)&&time(s.ExpiresAt)>at&&s.RevokedAt==null))&&w.availability?.some(a=>{
+  const start=Math.max(at,time(a.AvailableFrom)),end=time(a.AvailableUntil);
+  return a.RevokedAt==null&&start<end&&!(w.leave??[]).some(l=>l.RevokedAt==null&&time(l.LeaveFrom)<end&&time(l.LeaveUntil)>start);
+ })).sort((a,b)=>Number(a.ActiveCount)-Number(b.ActiveCount)||String(a.Id).localeCompare(String(b.Id)));
+ const lead=eligible[0];
+ return lead?{action:"RECOMMEND_INTERNAL",leadUserId:lead.Id,crewUserIds:[lead.Id],assignmentOnly:true,reason:"Qualified available responsible lead for coordination; physical work is not authorized.",executionAllowed:false}:wait("No qualified available responsible lead.");
+}
