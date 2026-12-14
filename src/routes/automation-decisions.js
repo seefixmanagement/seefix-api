@@ -2,7 +2,7 @@ import { Router } from "express";
 import { query,withTransaction } from "../database.js";
 import { ApiError } from "../errors.js";
 import { requireAuth,requireRoles } from "../middleware/auth.js";
-import { decisionSchemaReady,routingDecision,completionDecision,recordRoutingEvidence,revokeCompletionPolicy,recordCompletionSignoff } from "../services/automation-decisions.js";
+import { decisionSchemaReady,routingDecision,maintenanceDecision,completionDecision,recordRoutingEvidence,revokeCompletionPolicy,recordCompletionSignoff } from "../services/automation-decisions.js";
 const router=Router();
 // Compatibility for clients deployed before the inspection workflow was retired.
 router.get("/reports/:id/inspection",requireAuth,requireRoles("ADMIN","MAINTENANCE_SUPERVISOR","MAINTENANCE_STAFF","WORKER"),(_req,res)=>res.json({inspection:null}));
@@ -11,7 +11,7 @@ router.use(requireAuth,requireRoles("ADMIN","MAINTENANCE_SUPERVISOR","MAINTENANC
 const supervisor=requireRoles("ADMIN","MAINTENANCE_SUPERVISOR");
 async function requireSchema(c){if(!await decisionSchemaReady(c))throw new ApiError(503,"Automation decision schema is not installed.","AUTOMATION_SCHEMA_NOT_READY");}
 router.get("/reports/:id",async(req,res,next)=>{try{
- const proposal=await withTransaction(req.user.id,async c=>{await requireSchema(c);return routingDecision(c,req.params.id);});
+ const proposal=await withTransaction(req.user.id,async c=>{await requireSchema(c);const r=(await c.query(`SELECT r.*,dbo."AutomationRoutingRevision"(r."Id") AS "SourceRevision" FROM dbo."Reports" r WHERE r."Id"=$1`,[req.params.id])).rows[0];if(!r||r.Status!=="PENDING_REVIEW"||r.AgentStatus!=="COMPLETED")return routingDecision(c,req.params.id);const m=(await c.query(`SELECT * FROM dbo."MaintenanceRequests" WHERE "ReportId"=$1`,[r.Id])).rows[0];return maintenanceDecision(c,r,m);});
  res.set("Cache-Control","no-store");res.json({proposal});
 }catch(e){next(e);}});
 router.put("/reports/:id/evidence",supervisor,async(req,res,next)=>{try{
