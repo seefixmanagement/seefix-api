@@ -1,3 +1,4 @@
+import { v9VisualFacts } from "./completion-visual-facts.js";
 import { boundedMaintenanceProposal } from "./maintenance-decision-planning.js";
 import { agentClient } from "../agent-client.js";
 import { SIMPLE_ROUTINE_CONTROL } from "./automation-simple-control.js";
@@ -222,6 +223,7 @@ export async function recordCompletionSignoff(c,actor,id,b){
  await audit(c,actor,"AUTOMATION_COMPLETION_SIGNOFF","WORK_ORDER",id,row);await bump(c);return row;
 }
 export function visualFacts(assessment,visualResult){
+ if(assessment?.evidence_contract?.version==="maintenance-visual-evidence-3"||assessment?.prompt_version==="facility-completion-v9-observation-contract")return v9VisualFacts(assessment,visualResult);
  const m=assessment?.model_response;
  if(!m||typeof m!=="object"||["visible_issue_improved","visible_issue_still_present","insufficient_completion_image","additional_visible_concern"].some(k=>typeof m[k]!=="boolean"))return {visualResult:null,contradictions:true};
  const coverage=assessment?.evidence_contract;
@@ -249,7 +251,7 @@ export async function completionDecision(c,id,{lock=false,detectorVersion=DEEPAI
  const authentic=allPassed(before)&&allPassed(after)&&!overlap;
  const visual=visualFacts(w.CompletionAssessmentJson,w.CompletionVisualResult);
  const contract=w.CompletionAssessmentJson?.evidence_contract;
- const beforeCoverage=(contract?.version==="maintenance-visual-evidence-1"&&contract.before_count===1&&before.total===1)||(contract?.version==="maintenance-visual-evidence-2"&&before.total>=1&&before.total<=5&&contract.before_count===before.total&&contract.distinct_before_count===before.total);
+ const beforeCoverage=(contract?.version==="maintenance-visual-evidence-1"&&contract.before_count===1&&before.total===1)||(["maintenance-visual-evidence-2","maintenance-visual-evidence-3"].includes(contract?.version)&&before.total>=1&&before.total<=5&&contract.before_count===before.total&&contract.distinct_before_count===before.total);
  const consistentContract=beforeCoverage&&w.CompletionAssessmentJson?.work_order_id===id&&w.CompletionAssessmentJson?.visual_result===w.CompletionVisualResult&&after.total>=1&&after.total<=5&&contract.after_count===after.total&&contract.distinct_after_count===after.total&&Date.parse(contract.completion_submitted_at)===new Date(w.CompletionSubmittedAt).getTime()&&w.CompletionAgentCompletedAt&&new Date(w.CompletionAgentCompletedAt)>=new Date(w.CompletionSubmittedAt);
  if(!consistentContract){visual.visualResult=null;visual.contradictions=true;}
  const facts={completionSubmitted:true,assessmentComplete:true,authenticityPassed:authentic,evidenceComplete:!!p&&after.total>=p.MinimumImages&&before.total>0,policyEligible:!!p,technicalSignoffSatisfied:false,...visual};

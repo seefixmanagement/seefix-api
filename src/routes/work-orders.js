@@ -547,6 +547,22 @@ router.post(
     }
   },
 );
+// Retry a completed/failed visual assessment without changing the work order or its evidence.
+router.post("/:id/completion-recheck",requireRoles("ADMIN","MAINTENANCE_SUPERVISOR"),async(req,res,next)=>{try{
+ const reason=typeof req.body?.reason==="string"?req.body.reason.trim():"";
+ if(reason.length<3||reason.length>500)throw new ApiError(400,"Recheck reason required (3–500 characters).","VALIDATION_ERROR");
+ const workOrder=await withTransaction(req.user.id,async c=>{
+  await c.query("SELECT pg_advisory_xact_lock(83731006)");
+  const w=(await c.query('SELECT * FROM dbo."WorkOrders" WHERE "Id"=$1 FOR UPDATE',[req.params.id])).rows[0];
+  if(!w)throw new ApiError(404,"Work Order was not found.","WORK_ORDER_NOT_FOUND");
+  if(w.Status!=="COMPLETION_SUBMITTED"||!["COMPLETED","FAILED"].includes(w.CompletionAgentStatus))
+   throw new ApiError(409,"Only submitted work with a completed or failed assessment can be rechecked.","INVALID_WORK_ORDER_STATE");
+  await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","OldData","Metadata") VALUES ($1,'USER','COMPLETION_ASSESSMENT_RECHECK','WORK_ORDER',$2,$3::jsonb,$4::jsonb)`,
+   [req.user.id,w.Id,JSON.stringify({assessment:w.CompletionAssessmentJson,visualResult:w.CompletionVisualResult,attempt:w.CompletionAgentAttemptCount,agentStatus:w.CompletionAgentStatus,promptVersion:w.CompletionAiPromptVersion,lastError:w.CompletionAgentLastError}),JSON.stringify({reason})]);
+  return (await c.query(`UPDATE dbo."WorkOrders" SET "CompletionAgentStatus"='PENDING',"CompletionAgentClaimedAt"=NULL,"CompletionAgentClaimedBy"=NULL,"CompletionAgentStartedAt"=NULL,"CompletionAgentCompletedAt"=NULL,"CompletionAgentLastError"=NULL,"CompletionVisualResult"=NULL,"CompletionAssessmentJson"=NULL,"CompletionAiProvider"=NULL,"CompletionAiModelId"=NULL,"CompletionAiPromptVersion"=NULL,"CompletionAiProcessingTimeMs"=NULL,"UpdatedAt"=now() WHERE "Id"=$1 RETURNING *`,[w.Id])).rows[0];
+ });
+ res.status(202).json({workOrder});
+}catch(e){next(e);}});
 router.get("/:id/completion-status", WORK_ROLES, async (req, res, next) => {
   try {
     await workOrderAccess(req.params.id,req.user,{readOnly:true});
