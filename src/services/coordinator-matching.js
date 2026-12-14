@@ -13,7 +13,7 @@ export function rankCoordinators(users,{now=new Date(),demo=false,excludedIds=[]
  const at=time(now);
  if(!Number.isFinite(at))return [];
  return users.flatMap(u=>{
-  if(u.IsActive!==true||!roles.includes(u.Role)||isTestAccount(u.Email)!==demo||excludedIds.includes(u.Id)||u.Busy===true||preferredId&&u.Id!==preferredId)return [];
+  if(u.IsActive!==true||!roles.includes(u.Role)||isTestAccount(u.Email)!==demo||excludedIds.includes(u.Id)||u.Busy!==false||preferredId&&u.Id!==preferredId)return [];
   const skills=(u.skills??[]).filter(q=>q.RevokedAt==null&&time(q.ExpiresAt)>at&&proficiency(q)&&typeof q.EvidenceReference==="string"&&q.EvidenceReference.trim()&&(demo||!demoOnly.test(q.EvidenceReference)));
   if(!REQUIRED_COORDINATION_SKILLS.every(code=>skills.some(q=>q.Code===code)))return [];
   if(!(u.availability??[]).some(a=>a.RevokedAt==null&&time(a.AvailableFrom)<=at&&time(a.AvailableUntil)>at))return [];
