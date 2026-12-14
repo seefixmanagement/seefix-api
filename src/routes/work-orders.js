@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { Router } from "express";
 import { dispatchPreview } from "../services/automation-dispatch-preview.js";
 import { assignWorkOrder } from "../services/work-order-assignment.js";
-import { currentExternalDispatch, externalDispatchSchemaReady, recordExternalDelivery } from "../services/automation-external-dispatch.js";
+import { currentExternalDispatch, externalDispatchSchemaReady, recordExternalDelivery, externalCoordinatorOptions, assignExternalCoordinatorManually } from "../services/automation-external-dispatch.js";
 import { workOrderAccess, reservationSchemaReady } from "../services/work-order-access.js";
 import { config } from "../config.js";
 import { query, withTransaction } from "../database.js";
@@ -52,10 +52,9 @@ async function executionPermissions(db,order,user,{checkStart=false}={}){
  const allowed=authority.allowed&&active?.IsActive===true&&active.Role===user.role;
  const coordinator=external?(await db.query('SELECT "FullName" FROM dbo."Users" WHERE "Id"=$1',[external.CoordinatorUserId])).rows[0]:null;
  let reason=allowed?null:authority.reason??"Active assigned account required.";
- if(allowed&&external&&external.Status!=="ACKNOWLEDGED")reason="Confirm actual external delivery and acknowledgment first.";
- const canOperate=allowed&&(!external||external.Status==="ACKNOWLEDGED");
+ const canOperate=allowed;
  if(!reason&&order.Status!=="ASSIGNED")reason="Only assigned work orders can be started.";
- if(!reason&&checkStart){
+ if(!reason&&checkStart&&(!external||external.InternalLeadUserId)){
   try{await assertAdministrativeStartClearance(db,order.Id,{order});}catch(e){if(e?.code!=="ADMINISTRATIVE_WORK_NOT_READY")throw e;reason=e.message;}
  }
  return {canOperate,canStart:!reason,reason,actorType:authority.actorType,coordinatorName:coordinator?.FullName??null,coordinatorUserId:external?.CoordinatorUserId??null};
@@ -113,6 +112,13 @@ router.get("/:id/hybrid-plan",ASSIGN_ROLES,async(req,res,next)=>{try{
 }catch(e){next(e);}});
 router.put("/:id/hybrid-plan",requireRoles("ADMIN","MAINTENANCE_SUPERVISOR"),async(req,res,next)=>{try{
  res.json({plan:await withTransaction(req.user.id,c=>saveHybridPlan(c,req.user.id,req.params.id,req.body??{}))});
+}catch(e){next(e);}});
+router.get("/:id/external-coordinator-options",requireRoles("ADMIN","MAINTENANCE_SUPERVISOR"),async(req,res,next)=>{try{
+ const {automatic,manual,hybrid}=await withTransaction(req.user.id,c=>externalCoordinatorOptions(c,req.params.id));
+ res.set("Cache-Control","no-store");res.json({automatic,manual,hybrid});
+}catch(e){next(e);}});
+router.post("/:id/external-coordinator",requireRoles("ADMIN","MAINTENANCE_SUPERVISOR"),async(req,res,next)=>{try{
+ res.json({workOrder:await withTransaction(req.user.id,c=>assignExternalCoordinatorManually(c,req.params.id,req.user.id,req.body??{}))});
 }catch(e){next(e);}});
 router.post("/:id/external-reset",requireRoles("ADMIN","MAINTENANCE_SUPERVISOR"),async(req,res,next)=>{try{
  res.json({workOrder:await withTransaction(req.user.id,c=>resetExternalDispatch(c,req.user.id,req.params.id,req.body??{}))});
@@ -180,11 +186,10 @@ router.post("/:id/start", WORK_ROLES, async (req, res, next) => {
       await c.query("SELECT pg_advisory_xact_lock(83731006)");
       const {workOrder:order}=await workOrderAccess(req.params.id,req.user,{db:c});
       const permission=await assertExecutionAuthority(c,order,req.user);
-      await assertAdministrativeStartClearance(c,req.params.id);
       const external=await currentExternalDispatch(c,req.params.id);
-      if(external&&external.Status!=="ACKNOWLEDGED")throw new ApiError(409,"External delivery and acknowledgment required before starting work.","AUTOMATION_EXTERNAL_ACK_REQUIRED");
+      if(!external||external.InternalLeadUserId)await assertAdministrativeStartClearance(c,req.params.id);
       const reference=typeof req.body?.startReference==="string"?req.body.startReference.trim():"";
-      if(permission.actorType==="EXTERNAL_COORDINATOR"&&(!reference||reference.length>500))throw new ApiError(400,"Record evidence of actual contractor work commencement (1–500 characters).","EXTERNAL_START_REFERENCE_REQUIRED");
+      if(permission.actorType==="EXTERNAL_COORDINATOR"&&(!reference||reference.length>500||req.body?.confirmSafeStart!==true))throw new ApiError(400,"Confirm actual contractor commencement, approved scope and qualified safety authorization with a reference (1–500 characters).","EXTERNAL_START_REFERENCE_REQUIRED");
       const result = await c.query(
         `UPDATE "dbo"."WorkOrders" SET "Status"='IN_PROGRESS',"StartedBy"=COALESCE("StartedBy",$2),"StartedAt"=COALESCE("StartedAt",NOW()),"UpdatedAt"=NOW() WHERE "Id"=$1 AND "Status"='ASSIGNED' RETURNING *`,
         [req.params.id, req.user.id],
@@ -192,7 +197,7 @@ router.post("/:id/start", WORK_ROLES, async (req, res, next) => {
       const started = result.rows[0];
       if (started) {
         if(permission.actorType==="EXTERNAL_COORDINATOR"){
-          await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","Metadata") VALUES ($1,'USER','EXTERNAL_WORK_START_RECORDED','WORK_ORDER',$2,$3::jsonb)`,[req.user.id,started.Id,JSON.stringify({provider:started.AssignedPartyName,externalLead:started.ResponsibleLeadName,coordinatorUserId:req.user.id,startReference:reference,recordedAt:started.StartedAt})]);
+          await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","Metadata") VALUES ($1,'USER','EXTERNAL_WORK_START_RECORDED','WORK_ORDER',$2,$3::jsonb)`,[req.user.id,started.Id,JSON.stringify({provider:started.AssignedPartyName,externalLead:started.ResponsibleLeadName,coordinatorUserId:req.user.id,startReference:reference,confirmedSafeStart:true,recordedAt:started.StartedAt})]);
           await c.query(`INSERT INTO dbo."WorkOrderUpdates" ("WorkOrderId","UpdateType","StatusSnapshot","Message","CreatedBy") VALUES ($1,'STATUS','IN_PROGRESS',$2,$3)`,[started.Id,"Contractor start recorded by assigned coordinator. Reference: "+reference,req.user.id]);
         }
         await notifyReporterForWorkOrder(c, started.Id, {

@@ -9,14 +9,14 @@ const proficiency=q=>Number.isInteger(Number(q.Proficiency))&&Number(q.Proficien
 const demoOnly=/(demo[\s_-]*only|regression[\s_-]*test|simulated[\s_-]*demo)/i;
 const wait=reason=>({action:"WAIT_DEPENDENCY",reason,executionAllowed:false});
 
-export function rankCoordinators(users,{now=new Date(),demo=false,excludedIds=[],preferredId=null}={}){
+export function rankCoordinators(users,{now=new Date(),demo=false,excludedIds=[],preferredId=null,manual=false}={}){
  const at=time(now);
  if(!Number.isFinite(at))return [];
  return users.flatMap(u=>{
   if(u.IsActive!==true||!roles.includes(u.Role)||isTestAccount(u.Email)!==demo||excludedIds.includes(u.Id)||u.Busy!==false||preferredId&&u.Id!==preferredId)return [];
   const skills=(u.skills??[]).filter(q=>q.RevokedAt==null&&time(q.ExpiresAt)>at&&proficiency(q)&&typeof q.EvidenceReference==="string"&&q.EvidenceReference.trim()&&(demo||!demoOnly.test(q.EvidenceReference)));
-  if(!REQUIRED_COORDINATION_SKILLS.every(code=>skills.some(q=>q.Code===code)))return [];
-  if(!(u.availability??[]).some(a=>a.RevokedAt==null&&time(a.AvailableFrom)<=at&&time(a.AvailableUntil)>at))return [];
+  if(!manual&&!REQUIRED_COORDINATION_SKILLS.every(code=>skills.some(q=>q.Code===code)))return [];
+  if(!manual&&!(u.availability??[]).some(a=>a.RevokedAt==null&&time(a.AvailableFrom)<=at&&time(a.AvailableUntil)>at))return [];
   if((u.leave??[]).some(l=>l.RevokedAt==null&&time(l.LeaveFrom)<=at&&time(l.LeaveUntil)>at))return [];
   const score=skills.filter(q=>additional.includes(q.Code)).reduce((n,q)=>n+Number(q.Proficiency),0);
   const count=Number(u.ActiveCount);
@@ -26,7 +26,7 @@ export function rankCoordinators(users,{now=new Date(),demo=false,excludedIds=[]
 }
 
 // The database is the sole source of worker qualifications, current shifts and leave.
-export async function coordinatorCandidates(c,order,{now=new Date(),preferredId=null,excludedIds=[]}={}){
+export async function coordinatorCandidates(c,order,{now=new Date(),preferredId=null,excludedIds=[],manual=false}={}){
  const identity=await testReportIdentity(c,order.ReportId);
  if(!identity)return [];
  const demo=isTestReport(identity);
@@ -37,8 +37,8 @@ export async function coordinatorCandidates(c,order,{now=new Date(),preferredId=
  COALESCE((SELECT jsonb_agg(jsonb_build_object('Code',s."Code",'Proficiency',q."Proficiency",'ExpiresAt',q."ExpiresAt",'RevokedAt',q."RevokedAt",'EvidenceReference',q."EvidenceReference")) FROM dbo."WorkerQualifications" q JOIN dbo."Skills" s ON s."Id"=q."SkillId" AND s."IsActive" JOIN dbo."Users" v ON v."Id"=q."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE q."UserId"=u."Id" AND s."Code"=ANY($2::text[])),'[]'::jsonb) AS skills,
  COALESCE((SELECT jsonb_agg(to_jsonb(a)) FROM dbo."WorkerAvailability" a JOIN dbo."Users" v ON v."Id"=a."RecordedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE a."UserId"=u."Id" AND a."RevokedAt" IS NULL AND a."AvailableUntil">$3),'[]'::jsonb) AS availability,
  COALESCE((SELECT jsonb_agg(to_jsonb(l)) FROM dbo."WorkerLeave" l WHERE l."UserId"=u."Id" AND l."RevokedAt" IS NULL AND l."LeaveUntil">$3),'[]'::jsonb) AS leave
- FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR')`,[order.Id,[...REQUIRED_COORDINATION_SKILLS,...additional],now])).rows;
- return rankCoordinators(rows,{now,demo,preferredId,excludedIds:[...excludedIds,order.ResponsibleLeadUserId].filter(Boolean)});
+ FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('WORKER','MAINTENANCE_STAFF')`,[order.Id,[...REQUIRED_COORDINATION_SKILLS,...additional],now])).rows;
+ return rankCoordinators(rows,{now,demo,preferredId,manual,excludedIds:[...excludedIds,order.ResponsibleLeadUserId].filter(Boolean)});
 }
 
 export async function qualifiedCoordinatorRecommendation(c,order,preview,{now=new Date(),preferredId=preview.coordinatorUserId??null}={}){

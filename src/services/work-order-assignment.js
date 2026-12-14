@@ -31,6 +31,8 @@ export async function assignWorkOrder(client,{id,body={},actorId,allowReassign=t
     );
   }
 
+  if(allowReassign&&row.RouteType==="PROCUREMENT"&&["AGENCY","CONTRACTOR","INDIVIDUAL","GROUP"].includes(row.ExecutionType)&&row.ProcurementOutcomeId)throw new ApiError(409,"Use the external coordinator assignment workflow; the approved provider and physical lead are retained.","AUTOMATION_EXTERNAL_OVERRIDE_REQUIRED");
+
   if(allowReassign&&await administrativeInternal(client,row.MaintenanceReviewId)){
     throw new ApiError(409,"Coordination-only order requires verified dispatch readiness and qualified automatic crew matching before assignment.","ADMINISTRATIVE_DISPATCH_REQUIRED");
   }

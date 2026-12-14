@@ -11,7 +11,7 @@ export async function workOrderAccess(id,user,{readOnly=false,db={query}}={}){
  if(user.role!=="WORKER"||String(wo.ResponsibleLeadUserId||"")===String(user.id))return {workOrder:wo,accessMode:"OPERATE"};
  const external=await currentExternalDispatch(db,id);
  if(external?.CoordinatorUserId===user.id&&!["COMPLETED","CANCELLED"].includes(wo.Status)){
-  if(external.Status==="ACKNOWLEDGED"||readOnly)return {workOrder:wo,accessMode:external.Status==="ACKNOWLEDGED"?"OPERATE":"COORDINATE"};
+  return {workOrder:wo,accessMode:"OPERATE"};
  }
  if(readOnly&&await reservationSchemaReady(db)){
   const active=(await db.query(`SELECT 1 FROM dbo."DispatchReservations" r JOIN dbo."WorkOrders" w ON w."Id"=r."WorkOrderId"

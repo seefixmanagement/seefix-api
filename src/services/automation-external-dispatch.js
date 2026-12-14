@@ -1,4 +1,4 @@
-import { qualifiedCoordinatorRecommendation } from "./coordinator-matching.js";
+import { qualifiedCoordinatorRecommendation, coordinatorCandidates } from "./coordinator-matching.js";
 import { ApiError } from "../errors.js";
 import { assignWorkOrder } from "./work-order-assignment.js";
 import { createNotification } from "./notifications.js";
@@ -21,12 +21,7 @@ export async function administrativeExternalPreview(c,order){
  }
  // Do not silently discard an explicit hybrid plan or override a coordinator.
  if((await c.query('SELECT to_regclass(\'dbo."HybridDispatchPlans"\') IS NOT NULL AS ready')).rows[0]?.ready&&(await c.query('SELECT 1 FROM dbo."HybridDispatchPlans" WHERE "WorkOrderId"=$1',[order.Id])).rowCount)return null;
- const existing=(await c.query(`SELECT e.*,u."Role",u."IsActive",u."Email" FROM dbo."ExternalCoordination" e JOIN dbo."Users" u ON u."Id"=e."CoordinatorUserId" JOIN dbo."Users" v ON v."Id"=e."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE e."WorkOrderId"=$1 AND e."ProcurementOutcomeId"=$2 AND e."ExpiresAt">now() AND EXISTS(SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"=e."WorkOrderId" AND w."UpdatedAt"=e."WorkOrderUpdatedAt")`,[order.Id,o.Id])).rows[0];
- if(!existing&&(await c.query('SELECT 1 FROM dbo."ExternalCoordination" WHERE "WorkOrderId"=$1',[order.Id])).rowCount)return {action:"WAIT_DEPENDENCY",reason:"Existing designated coordinator record is stale or expired; refresh the designation before dispatch.",executionAllowed:false};
- // Respect a valid designated coordinator, but never bypass qualification checks.
- const channel=existing?.DeliveryChannel??"DIRECT_COORDINATION";
- if(channel==="EMAIL"&&!o.ResponsibleLeadEmail?.trim())return null;
- return qualifiedCoordinatorRecommendation(c,order,{action:"RECOMMEND_EXTERNAL",party:o.AssignedPartyName,leadUserId:o.ResponsibleLeadUserId??null,leadName:o.ResponsibleLeadName??null,coordinatorUserId:existing?.CoordinatorUserId??null,deliveryChannel:channel,administrativeOnly:true,reason:"Completed Procurement outcome; assign selected provider for coordination only. Delivery, acknowledgment and safe-work readiness remain pending.",executionAllowed:false});
+ return qualifiedCoordinatorRecommendation(c,order,{action:"RECOMMEND_EXTERNAL",party:o.AssignedPartyName,leadUserId:o.ResponsibleLeadUserId??null,leadName:o.ResponsibleLeadName??null,deliveryChannel:"DIRECT_COORDINATION",administrativeOnly:true,reason:"Completed Procurement outcome; automatically assign a qualified university coordinator.",executionAllowed:false});
 
 }
 
@@ -50,7 +45,7 @@ export async function dispatchExternal(c,{job,order,preview,actorId,control}){
  SELECT "Id",$2,$3,$4,"AssignedAt",$5,$6 FROM dbo."WorkOrders" WHERE "Id"=$1 RETURNING *`,[order.Id,outcome.Id,job.Id,operator.Id,preview.deliveryChannel,preview.internalLeadUserId??null])).rows[0];
  if(preview.administrativeOnly===true)delivery=(await c.query('UPDATE dbo."ExternalDispatches" SET "AdministrativeOnly"=true WHERE "Id"=$1 RETURNING *',[delivery.Id])).rows[0];
  await createNotification(c,{userId:operator.Id,type:"WORK_ORDER_ASSIGNED",title:"External work coordination required",
-  message:assigned.WorkOrderNo+" is assigned to the approved external party. Record actual delivery and acknowledgment before starting work.",
+  message:assigned.WorkOrderNo+" is assigned to you for external coordination. Record actual authorized contractor commencement when it occurs.",
   entityType:"WORK_ORDER",entityId:order.Id,payload:{status:"ASSIGNED",deliveryStatus:"PENDING_DELIVERY"},
   deduplicationKey:"automation-external:"+job.Id+":coordinator"});
  await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","OldData","NewData","Metadata")
@@ -80,4 +75,35 @@ export async function recordExternalDelivery(c,{id,user,step,reference}){
  const result=(await c.query(`UPDATE dbo."ExternalDispatches" SET ${update},"Status"=$4 WHERE "Id"=$1 RETURNING *`,[d.Id,reference.trim(),user.id,step])).rows[0];
  await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","OldData","NewData") VALUES ($1,'USER',$2,'WORK_ORDER',$3,$4::jsonb,$5::jsonb)`,[user.id,"AUTOMATION_EXTERNAL_"+step,id,JSON.stringify(d),JSON.stringify(result)]);
  return result;
+}
+
+/** Supervisor fallback: no eligible automatic match; provider and physical lead are immutable. */
+export async function externalCoordinatorOptions(c,id){
+ const order=(await c.query(`SELECT w.*,o."AssignedPartyName" AS "OutcomeParty",o."ResponsibleLeadUserId" AS "OutcomeLeadUserId",o."ResponsibleLeadName" AS "OutcomeLeadName",o."ResponsibleLeadContact" AS "OutcomeLeadContact",o."ResponsibleLeadEmail" AS "OutcomeLeadEmail"
+ FROM dbo."WorkOrders" w JOIN dbo."ProcurementOutcomes" o ON o."Id"=w."ProcurementOutcomeId" AND o."MaintenanceRequestId"=w."MaintenanceRequestId" AND o."ExecutionType"=w."ExecutionType"
+ JOIN dbo."ProcurementHandoffs" h ON h."Id"=o."ProcurementHandoffId" AND h."MaintenanceReviewId"=w."MaintenanceReviewId" AND h."Status"='COMPLETED'
+ JOIN dbo."MaintenanceReviews" rv ON rv."Id"=w."MaintenanceReviewId" AND rv."Decision"='PROCUREMENT' AND rv."Status"='COMPLETED'
+ WHERE w."Id"=$1 AND w."RouteType"='PROCUREMENT' AND w."Status"='PENDING_ASSIGNMENT' AND w."ExecutionType" IN ('AGENCY','CONTRACTOR','INDIVIDUAL','GROUP') FOR UPDATE OF w`,[id])).rows[0];
+ if(!order)throw new ApiError(409,"A pending work order with completed Procurement is required.","AUTOMATION_EXTERNAL_NOT_READY");
+ if((await c.query('SELECT 1 FROM dbo."HybridDispatchPlans" WHERE "WorkOrderId"=$1',[id])).rowCount)return {order,automatic:[],manual:[],hybrid:true};
+ const excludedIds=[order.OutcomeLeadUserId].filter(Boolean);
+ const automatic=await coordinatorCandidates(c,order,{excludedIds});
+ const manual=automatic.length?[]:await coordinatorCandidates(c,order,{excludedIds,manual:true});
+ return {order,automatic,manual,hybrid:false};
+}
+export async function assignExternalCoordinatorManually(c,id,actor,b){
+ await c.query("SELECT pg_advisory_xact_lock(83731006)");
+ const verifier=(await c.query('SELECT "Role","IsActive" FROM dbo."Users" WHERE "Id"=$1 FOR SHARE',[actor])).rows[0];
+ if(!verifier?.IsActive||!["ADMIN","MAINTENANCE_SUPERVISOR"].includes(verifier.Role))throw new ApiError(403,"Supervisor authorization required.","FORBIDDEN");
+ const reason=typeof b.reason==="string"?b.reason.trim():"";
+ if(reason.length<3||reason.length>500||b.confirmSuitable!==true||typeof b.coordinatorUserId!=="string")throw new ApiError(400,"Select a coordinator and confirm actual suitability and availability with a reason.","VALIDATION_ERROR");
+ const {order,automatic,manual,hybrid}=await externalCoordinatorOptions(c,id);
+ if(hybrid||automatic.length)throw new ApiError(409,"Automatic matching or an existing hybrid plan takes precedence.","AUTOMATION_EXTERNAL_NOT_READY");
+ const candidate=manual.find(u=>u.id===b.coordinatorUserId);
+ if(!candidate)throw new ApiError(409,"Coordinator is no longer eligible for manual assignment.","AUTOMATION_EXTERNAL_NOT_READY");
+ const assigned=await assignWorkOrder(c,{id,actorId:actor,allowReassign:false,body:{assignedPartyName:order.OutcomeParty,responsibleLeadUserId:order.OutcomeLeadUserId,responsibleLeadName:order.OutcomeLeadName,responsibleLeadContact:order.OutcomeLeadContact,responsibleLeadEmail:order.OutcomeLeadEmail,reason:"Manual external coordinator: "+reason}});
+ await c.query(`INSERT INTO dbo."ExternalDispatches" ("WorkOrderId","ProcurementOutcomeId","JobId","CoordinatorUserId","AssignedAt","DeliveryChannel","AdministrativeOnly") VALUES ($1,$2,NULL,$3,$4,'DIRECT_COORDINATION',true)`,[id,order.ProcurementOutcomeId,candidate.id,assigned.AssignedAt]);
+ await createNotification(c,{userId:candidate.id,type:"WORK_ORDER_ASSIGNED",title:"External coordination assigned",message:assigned.WorkOrderNo+" was assigned to you by the Maintenance Supervisor.",entityType:"WORK_ORDER",entityId:id,payload:{status:"ASSIGNED"},deduplicationKey:"manual-external:"+id+":"+new Date(assigned.AssignedAt).toISOString()});
+ await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","NewData","Metadata") VALUES ($1,'USER','EXTERNAL_COORDINATOR_MANUAL','WORK_ORDER',$2,$3::jsonb,$4::jsonb)`,[actor,id,JSON.stringify({coordinatorUserId:candidate.id,provider:order.OutcomeParty}),JSON.stringify({selection:"MANUAL",reason,supervisorConfirmedSuitability:true})]);
+ return assigned;
 }
