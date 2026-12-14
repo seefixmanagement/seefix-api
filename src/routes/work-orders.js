@@ -1,3 +1,4 @@
+import { assertAdministrativeStartClearance } from "../services/administrative-internal-readiness.js";
 import { getHybridPlan,saveHybridPlan,resetExternalDispatch } from "../services/automation-hybrid-dispatch.js";
 import { screenUploads, bindImageChecks, previewImage, approvedDetectorSettings } from "../services/automation-image-authenticity.js";
 import { hitSharedBucket } from "../security/rate-limit.js";
@@ -155,6 +156,7 @@ router.post("/:id/start", WORK_ROLES, async (req, res, next) => {
     const r = await withTransaction(req.user.id, async (c) => {
       await c.query("SELECT pg_advisory_xact_lock(83731006)");
       await workOrderAccess(req.params.id,req.user,{db:c});
+      await assertAdministrativeStartClearance(c,req.params.id);
       const external=await currentExternalDispatch(c,req.params.id);
       if(external&&external.Status!=="ACKNOWLEDGED")throw new ApiError(409,"External delivery and acknowledgment required before starting work.","AUTOMATION_EXTERNAL_ACK_REQUIRED");
       const result = await c.query(
