@@ -1,6 +1,8 @@
 import { executeDecision,decisionSchemaReady } from "./automation-decisions.js";
 import { pool } from "../database.js";
 import { ApiError } from "../errors.js";
+import { dispatchExternal } from "./automation-external-dispatch.js";
+import { reserveHybridCrew } from "./automation-hybrid-dispatch.js";
 import { dispatchPreview } from "./automation-dispatch-preview.js";
 import { assignWorkOrder } from "./work-order-assignment.js";
 import { simpleAutomatic,SIMPLE_ROUTINE_CONTROL } from "./automation-simple-control.js";
@@ -62,13 +64,14 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
    await c.query("COMMIT");return {status:"SUPERSEDED"};
   }
   const isInternal=order.ExecutionType==="INTERNAL";
-  if(simple&&(!isInternal||order.RouteType!=="INTERNAL"||order.CreatedBy!==SYSTEM_ACTOR||(!Number.isInteger(Number(order.PlannedCrewSize))||Number(order.PlannedCrewSize)<1||Number(order.PlannedCrewSize)>8))){
-   await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Only system-created bounded internal crew orders are eligible.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
+  const internalRoute=order.RouteType==="INTERNAL"&&isInternal;
+  const procurementRoute=order.RouteType==="PROCUREMENT"&&!!order.ProcurementOutcomeId;
+  if(control.TestOnly&&!internalRoute){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Regression grant permits direct internal work orders only.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
+  if(!internalRoute&&!procurementRoute||isInternal&&control.InternalDispatchEnabled!==true||!isInternal&&control.ExternalDispatchEnabled!==true){
+   await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","No enabled authorized dispatch path for this order.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
   }
-  if(control.TestOnly&&(!isInternal||order.RouteType!=="INTERNAL")){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Regression grant permits internal work orders only; external/hybrid delivery is blocked.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
-  if(!isInternal||control.InternalDispatchEnabled!==true||order.RouteType!=="INTERNAL"){
-   await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Only internal maintenance dispatch is enabled.");
-   await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
+  if(simple&&internalRoute&&(order.CreatedBy!==SYSTEM_ACTOR||!Number.isInteger(Number(order.PlannedCrewSize))||Number(order.PlannedCrewSize)<1||Number(order.PlannedCrewSize)>8)){
+   await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Only system-created bounded internal crew orders are eligible.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
   }
   // Lock fact records before deriving eligibility. Operational writes also acquire
   // the common reservation lock. The transaction is short and never calls a model.
@@ -84,7 +87,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   }
   const priorCrew=(await c.query('SELECT 1 FROM dbo."WorkOrderPeople" WHERE "WorkOrderId"=$1 LIMIT 1',[order.Id])).rows[0];
   if(priorCrew){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Existing crew records require review.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
-  if(simple){
+  if(simple&&internalRoute){
    const origin=(await c.query(`SELECT "Metadata" FROM dbo."AuditLogs" WHERE "ActorUserId"=$1 AND "ActorType"='SYSTEM' AND "Action"='AUTOMATION_ROUTING_INTERNAL' AND "EntityType"='REPORT' AND "EntityId"=$2 AND "Metadata"->>'policyVersion' IN ('S06_ROUTINE_POC','CAPABILITY_APPROVED_V1') ORDER BY "CreatedAt" DESC LIMIT 1`,[SYSTEM_ACTOR,order.ReportId])).rows[0]?.Metadata;
    let eligible=origin?.policyVersion==="S06_ROUTINE_POC"&&Number(order.PlannedCrewSize)===1;
    if(origin?.policyVersion==="CAPABILITY_APPROVED_V1"){
@@ -96,6 +99,15 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   }
   const scheduleAt=new Date();
   const preview=await dispatchPreview(c,order.Id,{schedule:simple,now:scheduleAt});
+  if(procurementRoute&&!isInternal&&["RECOMMEND_EXTERNAL","RECOMMEND_HYBRID"].includes(preview.action)){
+   if(preview.action==="RECOMMEND_HYBRID"){
+    if(!control.HybridDispatchEnabled){await finish(c,job,owner,attempt,"WAITING_DEPENDENCY","Hybrid dispatch is disabled.");await c.query("COMMIT");return {status:"WAITING_DEPENDENCY"};}
+    await reserveHybridCrew(c,job,order,preview,()=>dispatchPreview(c,order.Id,{now:scheduleAt}));
+   }
+   const result=await dispatchExternal(c,{job,order,preview,actorId:SYSTEM_ACTOR,control});
+   await finish(c,job,owner,attempt,"COMPLETED","Approved procurement provider assigned; delivery and acknowledgment remain required.");
+   await c.query("COMMIT");return {status:"COMPLETED",executed:true,workOrderId:result.assigned.Id};
+  }
   if(preview.action!=="RECOMMEND_INTERNAL"||!isInternal){
    const status=preview.action==="WAIT_DEPENDENCY"?"WAITING_DEPENDENCY":"HUMAN_REVIEW_REQUIRED";
    await finish(c,job,owner,attempt,status,preview.reason);
