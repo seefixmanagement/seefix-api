@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { validAdministrativeClearance } from "../src/services/administrative-internal-readiness.js";
 import { recommendDispatch } from "../src/services/automation-dispatch-matcher.js";
 
 const now="2027-01-01T00:00:00Z", start="2027-01-01T01:00:00Z", end="2027-01-01T05:00:00Z";
@@ -28,3 +29,13 @@ test("external cannot invent a coordinator",()=>check({order:externalOrder,exter
 test("external incomplete outcome blocked",()=>check({order:{...externalOrder,OutcomeHandoffStatus:"OPEN"},external},"HUMAN_REVIEW"));
 test("external registered lead and coordinator remain distinct",()=>{const r=check({order:{...externalOrder,OutcomeLeadUserId:"other",OutcomeLeadRole:"WORKER",OutcomeLeadActive:true},external},"RECOMMEND_EXTERNAL");assert.equal(r.leadUserId,"other");assert.equal(r.coordinatorUserId,"coord");});
 test("unsupported hybrid does not silently map to external",()=>check({order:{...externalOrder,ExecutionType:"HYBRID"},external},"HUMAN_REVIEW"));
+
+test("administrative internal scope requires independent current site clearance",()=>{
+ const scoped={...order,Instructions:"Verified scope fixture",UpdatedAt:new Date("2027-01-01T00:00:00.123Z")};
+ const ready={...readiness,WorkOrderUpdatedAt:new Date("2027-01-01T00:00:00.123Z"),VerifiedScopeOfWork:scoped.Instructions,SafetyClearanceReference:"Qualified site authorization fixture"};
+ assert.equal(validAdministrativeClearance(scoped,ready,now),true);
+ for(const patch of [{SafetyClearanceReference:null},{SafetyClearanceReference:"SIMULATED clearance"},{VerifiedScopeOfWork:"Different scope"},{AccessReady:false},{AuthorizationReady:false},{ExpiresAt:now},{WorkOrderUpdatedAt:new Date("2027-01-01T00:00:00.124Z")}])assert.equal(validAdministrativeClearance(scoped,{...ready,...patch},now),false);
+});
+test("one qualified lead covering structural and electrical trades is eligible when readiness is verified",()=>{
+ assert.equal(check({requirements:[req("structural",true),req("electrical",true)],workers:[worker("a",["structural","electrical"])]},"RECOMMEND_INTERNAL").leadUserId,"a");
+});
