@@ -22,6 +22,7 @@ export async function administrativeExternalPreview(c,order){
  // Do not silently discard an explicit hybrid plan or override a coordinator.
  if((await c.query('SELECT to_regclass(\'dbo."HybridDispatchPlans"\') IS NOT NULL AS ready')).rows[0]?.ready&&(await c.query('SELECT 1 FROM dbo."HybridDispatchPlans" WHERE "WorkOrderId"=$1',[order.Id])).rowCount)return null;
  const existing=(await c.query(`SELECT e.*,u."Role",u."IsActive",u."Email" FROM dbo."ExternalCoordination" e JOIN dbo."Users" u ON u."Id"=e."CoordinatorUserId" JOIN dbo."Users" v ON v."Id"=e."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE e."WorkOrderId"=$1 AND e."ProcurementOutcomeId"=$2 AND e."ExpiresAt">now() AND EXISTS(SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"=e."WorkOrderId" AND w."UpdatedAt"=e."WorkOrderUpdatedAt")`,[order.Id,o.Id])).rows[0];
+ if(!existing&&(await c.query('SELECT 1 FROM dbo."ExternalCoordination" WHERE "WorkOrderId"=$1',[order.Id])).rowCount)return {action:"WAIT_DEPENDENCY",reason:"Existing designated coordinator record is stale or expired; refresh the designation before dispatch.",executionAllowed:false};
  // Respect a valid designated coordinator, but never bypass qualification checks.
  const channel=existing?.DeliveryChannel??"DIRECT_COORDINATION";
  if(channel==="EMAIL"&&!o.ResponsibleLeadEmail?.trim())return null;
