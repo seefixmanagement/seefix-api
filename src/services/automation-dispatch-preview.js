@@ -1,3 +1,4 @@
+import { validAdministrativeClearance } from "./administrative-internal-readiness.js";
 import { getHybridPlan } from "./automation-hybrid-dispatch.js";
 import { recommendDispatch,recommendEarliestInternalDispatch } from "./automation-dispatch-matcher.js";
 import { ApiError } from "../errors.js";
@@ -7,7 +8,7 @@ import {hasReviewMarker} from "./image-quality.js";
 // Read current database evidence, not caller/LLM assertions. All callers use a
 // transaction; this is advisory and does not reserve capacity.
 export async function dispatchPreview(client,id,{schedule=false,now=new Date()}={}) {
-  const order = (await client.query(`SELECT w.*, rv."Status" AS "ReviewStatus",rv."Decision" AS "ReviewDecision",to_jsonb(r)->>'Notes' AS "ReportEvidenceNotes",
+  const order = (await client.query(`SELECT w.*, rv."Status" AS "ReviewStatus",rv."Decision" AS "ReviewDecision",to_jsonb(r)->>'Notes' AS "ReportEvidenceNotes", COALESCE(to_jsonb(rv)->>'AgentPromptVersion'='administrative-internal-v1',false) AS "AdministrativeInternal",
     CASE WHEN rv."FinalUrgency" IN ('Low','Medium') AND r."AiRecommendedUrgency" IN ('Low','Medium') AND r."AiNeedsReview" IS FALSE
       AND r."RiskImmediateDanger" IS FALSE AND r."RiskElectricalExposure" IS FALSE
       AND r."RiskFireOrSmokeIndicator" IS FALSE AND r."RiskStructuralInstabilityIndicator" IS FALSE
@@ -28,6 +29,10 @@ export async function dispatchPreview(client,id,{schedule=false,now=new Date()}=
   const ready=(await client.query(`SELECT d.* FROM dbo."DispatchReadiness" d
     JOIN dbo."Users" u ON u."Id"=d."VerifiedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
     WHERE d."WorkOrderId"=$1 AND EXISTS (SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"=d."WorkOrderId" AND w."UpdatedAt"=d."WorkOrderUpdatedAt")`,[id])).rows[0];
+  if(order.AdministrativeInternal===true){
+   if(!validAdministrativeClearance(order,ready,now))return {action:"WAIT_DEPENDENCY",reason:"Internal maintenance selected; awaiting verified repair scope, plan and site clearance in dispatch readiness.",executionAllowed:false};
+   order.SafetyReviewRequired=false;
+  }
   const external=(await client.query(`SELECT e.*,u."Role" AS "CoordinatorRole",u."IsActive" AS "CoordinatorActive"
     FROM dbo."ExternalCoordination" e JOIN dbo."Users" u ON u."Id"=e."CoordinatorUserId"
     JOIN dbo."Users" v ON v."Id"=e."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR')
