@@ -18,8 +18,8 @@ export function validAdministrativeClearance(order,ready,now=new Date()){
   &&ready.VerifiedScopeOfWork===order.Instructions
   &&["MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady"].every(k=>ready[k]===true);
 }
-export async function assertAdministrativeStartClearance(c,id){
- const order=(await c.query('SELECT * FROM dbo."WorkOrders" WHERE "Id"=$1 FOR UPDATE',[id])).rows[0];
+export async function assertAdministrativeStartClearance(c,id,{order:existingOrder}={}){
+ const order=existingOrder??(await c.query('SELECT * FROM dbo."WorkOrders" WHERE "Id"=$1 FOR UPDATE',[id])).rows[0];
  if(!order||(!await administrativeInternal(c,order.MaintenanceReviewId)&&!await administrativeExternal(c,order)))return;
  const ready=(await c.query(`SELECT d.* FROM dbo."DispatchReadiness" d JOIN dbo."Users" u ON u."Id"=d."VerifiedBy" AND u."IsActive" AND u."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE d."WorkOrderId"=$1`,[id])).rows[0];
  const hours=Number(order.PlannedLaborHours),start=time(order.PlannedStartAt);
