@@ -1,3 +1,4 @@
+import { administrativeInternal } from "./administrative-internal-readiness.js";
 import { executeDecision,decisionSchemaReady } from "./automation-decisions.js";
 import { pool } from "../database.js";
 import { ApiError } from "../errors.js";
@@ -70,6 +71,10 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   if(!internalRoute&&!procurementRoute||isInternal&&control.InternalDispatchEnabled!==true||!isInternal&&control.ExternalDispatchEnabled!==true){
    await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","No enabled authorized dispatch path for this order.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
   }
+  const administrative=simple&&internalRoute&&order.CreatedBy===SYSTEM_ACTOR&&await administrativeInternal(c,order.MaintenanceReviewId);
+  if(administrative&&(!order.PlannedStartAt||!(Number(order.PlannedLaborHours)>0)||!Number.isInteger(Number(order.PlannedCrewSize))||Number(order.PlannedCrewSize)<1||Number(order.PlannedCrewSize)>8)){
+   await finish(c,job,owner,attempt,"WAITING_DEPENDENCY","Internal maintenance selected; awaiting verified work plan and dispatch readiness.");await c.query("COMMIT");return {status:"WAITING_DEPENDENCY"};
+  }
   if(simple&&internalRoute&&(order.CreatedBy!==SYSTEM_ACTOR||!Number.isInteger(Number(order.PlannedCrewSize))||Number(order.PlannedCrewSize)<1||Number(order.PlannedCrewSize)>8)){
    await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Only system-created bounded internal crew orders are eligible.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};
   }
@@ -88,8 +93,8 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   const priorCrew=(await c.query('SELECT 1 FROM dbo."WorkOrderPeople" WHERE "WorkOrderId"=$1 LIMIT 1',[order.Id])).rows[0];
   if(priorCrew){await finish(c,job,owner,attempt,"HUMAN_REVIEW_REQUIRED","Existing crew records require review.");await c.query("COMMIT");return {status:"HUMAN_REVIEW_REQUIRED"};}
   if(simple&&internalRoute){
-   const origin=(await c.query(`SELECT "Metadata" FROM dbo."AuditLogs" a WHERE "ActorUserId"=$1 AND "ActorType"='SYSTEM' AND "Action"='AUTOMATION_ROUTING_INTERNAL' AND "EntityType"='REPORT' AND "EntityId"=$2 AND "Metadata"->>'policyVersion' IN ('S06_ROUTINE_POC','CAPABILITY_APPROVED_V1','BOUNDED_REPAIR_V1') ORDER BY (to_jsonb(a)->>'CreatedAt')::timestamptz DESC NULLS LAST LIMIT 1`,[SYSTEM_ACTOR,order.ReportId])).rows[0]?.Metadata;
-   let eligible=origin?.policyVersion==="S06_ROUTINE_POC"&&Number(order.PlannedCrewSize)===1;
+   const origin=(await c.query(`SELECT "Metadata" FROM dbo."AuditLogs" a WHERE "ActorUserId"=$1 AND "ActorType"='SYSTEM' AND "Action"='AUTOMATION_ROUTING_INTERNAL' AND "EntityType"='REPORT' AND "EntityId"=$2 AND "Metadata"->>'policyVersion' IN ('S06_ROUTINE_POC','CAPABILITY_APPROVED_V1','BOUNDED_REPAIR_V1','ADMINISTRATIVE_INTERNAL_V1') ORDER BY (to_jsonb(a)->>'CreatedAt')::timestamptz DESC NULLS LAST LIMIT 1`,[SYSTEM_ACTOR,order.ReportId])).rows[0]?.Metadata;
+   let eligible=(origin?.policyVersion==="S06_ROUTINE_POC"&&Number(order.PlannedCrewSize)===1)||(origin?.policyVersion==="ADMINISTRATIVE_INTERNAL_V1"&&administrative);
    if(origin?.policyVersion==="BOUNDED_REPAIR_V1"){
     const current=(await c.query(`SELECT r."AiNeedsReview",r."AssessmentJson",m."AgentRecommendationJson",m."Status" FROM dbo."Reports" r JOIN dbo."MaintenanceRequests" m ON m."Id"=$2 AND m."ReportId"=r."Id" WHERE r."Id"=$1`,[order.ReportId,order.MaintenanceRequestId])).rows[0];
     eligible=current?.AiNeedsReview===false&&current?.AssessmentJson?.assessment?.repair_candidate===true&&current?.AgentRecommendationJson?.repairCandidate===true&&current?.AgentRecommendationJson?.inspectionOnly===false;
@@ -147,6 +152,9 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
    responsibleLeadUserId:lead.Id,responsibleLeadName:lead.FullName,responsibleLeadContact:lead.Phone,responsibleLeadEmail:lead.Email,
    reason:simple?"Automatic qualified internal dispatch":"Automation automatic internal dispatch; approval "+control.ApprovalReference
   }});
+  if(administrative){
+   await c.query('UPDATE dbo."DispatchReadiness" SET "WorkOrderUpdatedAt"=$2 WHERE "WorkOrderId"=$1',[order.Id,assigned.UpdatedAt]);
+  }
   for(const m of members.filter(m=>m.Id!==lead.Id))await createNotification(c,{userId:m.Id,type:"WORK_ORDER_ASSIGNED",title:"Work Order crew assignment",
    message:assigned.WorkOrderNo+" was assigned to your crew. Coordinate with the responsible lead.",
    entityType:"WORK_ORDER",entityId:order.Id,deduplicationKey:"automation-job:"+job.Id+":crew:"+m.Id,payload:{status:"ASSIGNED"}});
