@@ -1,4 +1,4 @@
-import { isTestReport,testReportIdentity,isTestAccount } from "./automation-test-scope.js";
+import { qualifiedCoordinatorRecommendation } from "./coordinator-matching.js";
 import { ApiError } from "../errors.js";
 import { assignWorkOrder } from "./work-order-assignment.js";
 import { createNotification } from "./notifications.js";
@@ -22,22 +22,11 @@ export async function administrativeExternalPreview(c,order){
  // Do not silently discard an explicit hybrid plan or override a coordinator.
  if((await c.query('SELECT to_regclass(\'dbo."HybridDispatchPlans"\') IS NOT NULL AS ready')).rows[0]?.ready&&(await c.query('SELECT 1 FROM dbo."HybridDispatchPlans" WHERE "WorkOrderId"=$1',[order.Id])).rowCount)return null;
  const existing=(await c.query(`SELECT e.*,u."Role",u."IsActive",u."Email" FROM dbo."ExternalCoordination" e JOIN dbo."Users" u ON u."Id"=e."CoordinatorUserId" JOIN dbo."Users" v ON v."Id"=e."VerifiedBy" AND v."IsActive" AND v."Role" IN ('ADMIN','MAINTENANCE_SUPERVISOR') WHERE e."WorkOrderId"=$1 AND e."ProcurementOutcomeId"=$2 AND e."ExpiresAt">now() AND EXISTS(SELECT 1 FROM dbo."WorkOrders" w WHERE w."Id"=e."WorkOrderId" AND w."UpdatedAt"=e."WorkOrderUpdatedAt")`,[order.Id,o.Id])).rows[0];
- const identity=await testReportIdentity(c,order.ReportId);
- const demo=isTestReport(identity);
- let coordinator,channel="DIRECT_COORDINATION";
- if(existing){
-  if(!existing.IsActive||!["WORKER","MAINTENANCE_STAFF","MAINTENANCE_SUPERVISOR"].includes(existing.Role)||isTestAccount(existing.Email)!==demo)return null;
-  coordinator=existing.CoordinatorUserId;channel=existing.DeliveryChannel;
-  if(channel==="EMAIL"&&!o.ResponsibleLeadEmail?.trim())return null;
- }else{
-  // Choose an active maintenance office coordinator, not a repair worker.
-  // This is office coordination, not a physical crew availability claim.
-  const users=(await c.query(`SELECT u."Id",u."Email" FROM dbo."Users" u WHERE u."IsActive" AND u."Role" IN ('MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR') AND u."Id" IS DISTINCT FROM $1::uuid
-  ORDER BY (SELECT count(*) FROM dbo."ExternalDispatches" d JOIN dbo."WorkOrders" w ON w."Id"=d."WorkOrderId" AND w."AssignedAt"=d."AssignedAt" WHERE d."CoordinatorUserId"=u."Id" AND w."Status" NOT IN ('COMPLETED','CANCELLED')),CASE WHEN u."Role"='MAINTENANCE_SUPERVISOR' THEN 0 ELSE 1 END,u."Id"`,[o.ResponsibleLeadUserId??null])).rows;
-  coordinator=users.find(u=>isTestAccount(u.Email)===demo)?.Id;
- }
- if(!coordinator)return null;
- return {action:"RECOMMEND_EXTERNAL",party:o.AssignedPartyName,leadUserId:o.ResponsibleLeadUserId??null,leadName:o.ResponsibleLeadName??null,coordinatorUserId:coordinator,deliveryChannel:channel,administrativeOnly:true,reason:"Completed Procurement outcome; assign selected provider for coordination only. Delivery, acknowledgment and safe-work readiness remain pending.",executionAllowed:false};
+ // Respect a valid designated coordinator, but never bypass qualification checks.
+ const channel=existing?.DeliveryChannel??"DIRECT_COORDINATION";
+ if(channel==="EMAIL"&&!o.ResponsibleLeadEmail?.trim())return null;
+ return qualifiedCoordinatorRecommendation(c,order,{action:"RECOMMEND_EXTERNAL",party:o.AssignedPartyName,leadUserId:o.ResponsibleLeadUserId??null,leadName:o.ResponsibleLeadName??null,coordinatorUserId:existing?.CoordinatorUserId??null,deliveryChannel:channel,administrativeOnly:true,reason:"Completed Procurement outcome; assign selected provider for coordination only. Delivery, acknowledgment and safe-work readiness remain pending.",executionAllowed:false});
+
 }
 
 export async function dispatchExternal(c,{job,order,preview,actorId,control}){
@@ -46,6 +35,10 @@ export async function dispatchExternal(c,{job,order,preview,actorId,control}){
  if(!outcome||outcome.AssignedPartyName!==preview.party||String(outcome.ResponsibleLeadUserId||"")!==String(preview.leadUserId||"")||String(outcome.ResponsibleLeadName||"")!==String(preview.leadName||""))throw new ApiError(409,"Procurement outcome changed.","AUTOMATION_STALE_OUTCOME");
  const operator=(await c.query('SELECT "Id","Role","IsActive" FROM dbo."Users" WHERE "Id"=$1 FOR SHARE',[preview.coordinatorUserId])).rows[0];
  if(!operator?.IsActive||!["WORKER","MAINTENANCE_STAFF","MAINTENANCE_SUPERVISOR"].includes(operator.Role))throw new ApiError(409,"Coordinator no longer eligible.","AUTOMATION_EXTERNAL_NOT_READY");
+ const verified=await qualifiedCoordinatorRecommendation(c,order,preview,{preferredId:preview.coordinatorUserId});
+ if(verified.action==="WAIT_DEPENDENCY")throw new ApiError(409,verified.reason,"AUTOMATION_EXTERNAL_NOT_READY");
+ // Record the original selection method, with freshly verified eligibility facts.
+ preview={...verified,coordinatorSelection:{...verified.coordinatorSelection,selection:preview.coordinatorSelection?.selection??"DESIGNATED"}};
  await c.query("SELECT set_config('app.user_id',$1,true)",[actorId]);
  const assigned=await assignWorkOrder(c,{id:order.Id,actorId,allowReassign:false,body:{
   assignedPartyName:outcome.AssignedPartyName,responsibleLeadUserId:outcome.ResponsibleLeadUserId??null,
@@ -60,7 +53,7 @@ export async function dispatchExternal(c,{job,order,preview,actorId,control}){
   entityType:"WORK_ORDER",entityId:order.Id,payload:{status:"ASSIGNED",deliveryStatus:"PENDING_DELIVERY"},
   deduplicationKey:"automation-external:"+job.Id+":coordinator"});
  await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","OldData","NewData","Metadata")
- VALUES ($1,'SYSTEM',$6,'WORK_ORDER',$2,$3::jsonb,$4::jsonb,$5::jsonb)`,[actorId,order.Id,JSON.stringify({status:order.Status}),JSON.stringify({status:assigned.Status,party:assigned.AssignedPartyName,leadUserId:assigned.ResponsibleLeadUserId,coordinatorUserId:operator.Id,deliveryStatus:delivery.Status,administrativeOnly:preview.administrativeOnly===true}),JSON.stringify({jobId:String(job.Id),revision:job.RevisionKey,policy:preview.action==="RECOMMEND_HYBRID"?"DP-004":"DP-003",crewUserIds:preview.crewUserIds??[],internalLeadUserId:preview.internalLeadUserId??null,approvalReference:control.ApprovalReference,approvedBy:control.ApprovedBy}),preview.action==="RECOMMEND_HYBRID"?"AUTOMATION_DISPATCH_HYBRID":"AUTOMATION_DISPATCH_EXTERNAL"]);
+ VALUES ($1,'SYSTEM',$6,'WORK_ORDER',$2,$3::jsonb,$4::jsonb,$5::jsonb)`,[actorId,order.Id,JSON.stringify({status:order.Status}),JSON.stringify({status:assigned.Status,party:assigned.AssignedPartyName,leadUserId:assigned.ResponsibleLeadUserId,coordinatorUserId:operator.Id,deliveryStatus:delivery.Status,administrativeOnly:preview.administrativeOnly===true}),JSON.stringify({jobId:String(job.Id),revision:job.RevisionKey,policy:preview.action==="RECOMMEND_HYBRID"?"DP-004":"DP-003",crewUserIds:preview.crewUserIds??[],internalLeadUserId:preview.internalLeadUserId??null,approvalReference:control.ApprovalReference,approvedBy:control.ApprovedBy,coordinatorSelection:preview.coordinatorSelection}),preview.action==="RECOMMEND_HYBRID"?"AUTOMATION_DISPATCH_HYBRID":"AUTOMATION_DISPATCH_EXTERNAL"]);
  return {assigned,delivery};
 }
 export async function externalDispatchSchemaReady(db){
