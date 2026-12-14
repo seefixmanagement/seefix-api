@@ -101,7 +101,7 @@ router.get("/:id/dispatch-preview", ASSIGN_ROLES, async (req,res,next)=>{
   try {
     res.set("Cache-Control","no-store");
     const preview=await withTransaction(req.user.id,async c=>{
-      return dispatchPreview(c,req.params.id);
+      return dispatchPreview(c,req.params.id,{assignmentOnly:true});
     });
     res.json({preview});
   } catch(e){next(e);}
