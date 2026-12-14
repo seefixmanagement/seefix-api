@@ -1,3 +1,5 @@
+import { boundedMaintenanceProposal } from "./maintenance-decision-planning.js";
+import { agentClient } from "../agent-client.js";
 import { SIMPLE_ROUTINE_CONTROL } from "./automation-simple-control.js";
 import { isDeepStrictEqual } from "node:util";
 import { ApiError } from "../errors.js";
@@ -267,6 +269,52 @@ export async function completionDecision(c,id,{lock=false,detectorVersion=DEEPAI
  const decision=evaluatePolicy("COMPLETION",facts);
  return {...decision,sourceRevision:w.SourceRevision,policy:p,signoff};
 }
+// Reuse independently verified current incident evidence; no image-only auto closure.
+async function verifiedDisposition(c,r,detectorVersion){
+ const e=await currentRoutingEvidence(c,r);
+ if(!e||!["DUPLICATE_VERIFIED","NO_ACTION_VERIFIED"].includes(e.Kind))return null;
+ const failure=reason=>({...review(reason),sourceRevision:r.SourceRevision});
+ if(!lowRisk(r)||hasReviewMarker(r.Notes)||!allPassed(await evidenceCount(c,"report-image",r.Id,detectorVersion)))return failure("Independent incident disposition lacks current safety or screened evidence.");
+ let action,body;
+ if(e.Kind==="DUPLICATE_VERIFIED"){
+  const t=(await c.query('SELECT * FROM dbo."Reports" WHERE "Id"=$1 FOR SHARE',[e.DuplicateTargetId])).rows[0];
+  if(!active(t)||t.Id===r.Id||!r.LocationId||r.LocationId!==t.LocationId||!r.AiCategory||r.AiCategory!==t.AiCategory||t.ParentReportId||risks.some(k=>r[k]===true&&t[k]!==true))return failure("Verified duplicate target is no longer a matching active root incident.");
+  action="DUPLICATE";body={decision:action,duplicateReportId:t.Id,decisionReason:"Verified same incident: "+e.EvidenceReference};
+ }else{
+  if(await knownDuplicate(c,r))return failure("Potential same incident remains.");
+  action="NO_ACTION";body={decision:action,decisionReason:"Verified no action and hidden hazards excluded: "+e.EvidenceReference};
+ }
+ return {action,body,reason:body.decisionReason,ruleIds:["VERIFIED_INCIDENT_DISPOSITION"],facts:{assessmentComplete:true,safetyReviewRequired:false,authenticityPassed:true,duplicateConfirmed:action==="DUPLICATE",noActionVerified:action==="NO_ACTION"},sourceRevision:r.SourceRevision,simpleDisposition:true};
+}
+
+export async function maintenanceDecision(c,r,m,{detectorVersion=DEEPAI_SCREENING_VERSION,lock=false}={}){
+ const disposition=await verifiedDisposition(c,r,detectorVersion);
+ if(disposition)return disposition;
+ if(!m||m.Status!=="DRAFT")return {...review("Awaiting current maintenance request draft."),action:"WAIT_DEPENDENCY",sourceRevision:r.SourceRevision};
+ let proposal=await routineRoutingDecision(c,r,m,{lock});
+ if(proposal.action==="INTERNAL")return proposal;
+ const bounded=await boundedMaintenanceProposal(c,r,m,{knownDuplicate});
+ if(["INTERNAL","PROCUREMENT","WAIT_DEPENDENCY"].includes(bounded.action))return bounded;
+ const approved=await routingDecision(c,r.Id,{lock,detectorVersion,capabilityOnly:true});
+ if(["INTERNAL","PROCUREMENT"].includes(approved.action))return {...approved,simpleCapability:true};
+ return bounded.reason==="Current supported repair draft and skill mapping are required."?proposal:bounded;
+}
+
+// The Rust agent is advisory over server-validated facts. If unavailable,
+// retain the independently validated deterministic decision, and record its
+// source truthfully rather than claiming the Rust model ran.
+async function decisionRecommendation(c,proposal){
+ const facts={assessment_complete:true,safety_review_required:false,evidence_supported:true,
+  verified_duplicate:proposal.action==="DUPLICATE",verified_no_action:proposal.action==="NO_ACTION",
+  repair_scope_supported:["INTERNAL","PROCUREMENT"].includes(proposal.action),
+  request_ready:["INTERNAL","PROCUREMENT"].includes(proposal.action),
+  internal_capability_available:proposal.action==="INTERNAL",procurement_permitted:proposal.action==="PROCUREMENT",
+  procurement_required:proposal.action==="PROCUREMENT"};
+ let recommendation=null;
+ try{recommendation=await agentClient.recommendMaintenanceDecision(facts);}catch{}
+ if(recommendation?.action!==proposal.action||recommendation?.execution_authorized!==false||recommendation?.version!=="maintenance-decision-v1")recommendation=null;
+ return {source:recommendation?"AI_AUTOMATIC":"SYSTEM_POLICY",recommendation:recommendation??{action:proposal.action,reason:proposal.reason,version:"api-validated-policy-v1",execution_authorized:false},facts};
+}
 export async function executeDecision(c,{job,actorId,control,detectorVersion=DEEPAI_SCREENING_VERSION}){
  const routing=job.TaskType==="ROUTING";
  const simple=control.ApprovalReference===SIMPLE_ROUTINE_CONTROL;
@@ -276,18 +324,14 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=DEE
   const r=await reportSource(c,job.EntityId,true);
   if(!r||r.Status!=="PENDING_REVIEW"||r.AgentStatus!=="COMPLETED")return {status:"SUPERSEDED",reason:"Report no longer awaiting assessed routing."};
   const m=await draftFor(c,job.EntityId,true);
-  if(!m||m.Status!=="DRAFT")return {status:"WAITING_DEPENDENCY",reason:"Awaiting maintenance request draft."};
-  proposal=await routineRoutingDecision(c,r,m,{lock:true});
-  if(proposal.action!=="INTERNAL"){
-   const approved=await routingDecision(c,job.EntityId,{lock:true,detectorVersion,capabilityOnly:true});
-   if(["INTERNAL","PROCUREMENT"].includes(approved.action))proposal={...approved,simpleCapability:true};
-  }
+  proposal=await maintenanceDecision(c,r,m,{detectorVersion,lock:true});
+  if(proposal.action==="WAIT_DEPENDENCY")return {status:"WAITING_DEPENDENCY",reason:proposal.reason};
  }else proposal=routing?await routingDecision(c,job.EntityId,{lock:true,detectorVersion}):await completionDecision(c,job.EntityId,{lock:true,detectorVersion});
  const allowed=routing?["INTERNAL","PROCUREMENT","NO_ACTION","DUPLICATE"]:["COMPLETE","REWORK"];
  const candidate=(await c.query('SELECT 1 FROM dbo."AutomationWorkflowCandidates" WHERE task=$1 AND entity=$2 AND revision=$3',[job.TaskType,job.EntityId,job.RevisionKey])).rows[0];
  if(!candidate)return {status:"SUPERSEDED",reason:"Source revision changed; no action taken."};
  if(simple){
-  if(!proposal.simpleRoutine&&!proposal.simpleCapability){
+  if(!proposal.simpleRoutine&&!proposal.simpleCapability&&!proposal.simpleBounded&&!proposal.simpleDisposition){
    return {status:"HUMAN_REVIEW_REQUIRED",reason:planningReason(proposal).slice(0,1000)};
   }
  }
@@ -329,9 +373,15 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=DEE
  if(routing){
   const reviewed=await reviewReportInTransaction(c,{id:job.EntityId,actorId,body:proposal.body});
   if(reviewed.replay)throw new ApiError(409,"Report already reviewed.","AUTOMATION_STALE_REPORT");
+  // Older database fixtures and deployments remain compatible.
+  const metadataReady=(await c.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='dbo' AND table_name='MaintenanceReviews' AND column_name='DecisionSource') AS ready")).rows[0]?.ready===true;
+  if(metadataReady){
+   const decision=await decisionRecommendation(c,proposal);
+   await c.query('UPDATE dbo."MaintenanceReviews" SET "DecisionSource"=$2,"AgentRecommendationJson"=$3::jsonb,"SourceRevision"=$4,"AgentPromptVersion"=$5 WHERE "Id"=$1',[reviewed.maintenanceReview.Id,decision.source,JSON.stringify({recommendation:decision.recommendation,facts:decision.facts,validatedReason:proposal.reason}),proposal.sourceRevision??null,decision.recommendation.version]);
+  }
   if(proposal.action==="INTERNAL"){
    result=await createInternalWorkOrderInTransaction(c,reviewed.maintenanceReview.Id,actorId);
-   if((proposal.simpleRoutine||proposal.simpleCapability)&&result.created){
+   if((proposal.simpleRoutine||proposal.simpleCapability||proposal.simpleBounded)&&result.created){
     result.workOrder=(await c.query('UPDATE dbo."WorkOrders" SET "PlannedCrewSize"=$2,"UpdatedAt"=clock_timestamp() WHERE "Id"=$1 AND "Status"=\'PENDING_ASSIGNMENT\' RETURNING *',[result.workOrder.Id,proposal.crewSize??1])).rows[0];
    }
   }
@@ -339,6 +389,6 @@ export async function executeDecision(c,{job,actorId,control,detectorVersion=DEE
   else result={review:reviewed.maintenanceReview};
  }else if(proposal.action==="COMPLETE")result=await completeWorkOrderInTransaction(c,{id:job.EntityId,actorId,automated:true});
  else result=await reworkWorkOrderInTransaction(c,{id:job.EntityId,actorId,reason:"Approved completion policy: submitted evidence shows defect remains.",automated:true});
- await audit(c,actorId,"AUTOMATION_"+job.TaskType+"_"+proposal.action,routing?"REPORT":"WORK_ORDER",job.EntityId,{jobId:String(job.Id),revision:job.RevisionKey,sourceRevision:proposal.sourceRevision,policyVersion:proposal.simpleRoutine?"S06_ROUTINE_POC":proposal.simpleCapability?"CAPABILITY_APPROVED_V1":POLICY.version,ruleIds:proposal.ruleIds,approvalReference:control.ApprovalReference,capabilityId:proposal.capabilityId??null,policyApprovalId:proposal.policyApprovalId??null,facts:proposal.facts,signoffId:proposal.signoff?.InspectorUserId??null},true);
+ await audit(c,actorId,"AUTOMATION_"+job.TaskType+"_"+proposal.action,routing?"REPORT":"WORK_ORDER",job.EntityId,{jobId:String(job.Id),revision:job.RevisionKey,sourceRevision:proposal.sourceRevision,policyVersion:proposal.simpleRoutine?"S06_ROUTINE_POC":proposal.simpleCapability?"CAPABILITY_APPROVED_V1":proposal.simpleBounded?"BOUNDED_REPAIR_V1":proposal.simpleDisposition?"VERIFIED_INCIDENT_DISPOSITION":POLICY.version,ruleIds:proposal.ruleIds,approvalReference:control.ApprovalReference,capabilityId:proposal.capabilityId??null,policyApprovalId:proposal.policyApprovalId??null,facts:proposal.facts,signoffId:proposal.signoff?.InspectorUserId??null},true);
  return {status:"COMPLETED",reason:(proposal.simpleRoutine?"Routine category executed ":"Approved policy executed ")+proposal.action+".",executed:true,action:proposal.action,result};
 }
