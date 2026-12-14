@@ -1,3 +1,4 @@
+import { executionAuthority } from "../services/work-execution-authority.js";
 import { assertAdministrativeStartClearance } from "../services/administrative-internal-readiness.js";
 import { getHybridPlan,saveHybridPlan,resetExternalDispatch } from "../services/automation-hybrid-dispatch.js";
 import { screenUploads, bindImageChecks, previewImage, approvedDetectorSettings } from "../services/automation-image-authenticity.js";
@@ -44,6 +45,27 @@ const ASSIGN_ROLES = requireRoles(
 export async function assertWorkAccess(id,user) {
   return (await workOrderAccess(id,user)).workOrder;
 }
+async function executionPermissions(db,order,user,{checkStart=false}={}){
+ const external=await currentExternalDispatch(db,order.Id);
+ const authority=executionAuthority(order,user,external);
+ const active=(await db.query('SELECT "IsActive","Role" FROM dbo."Users" WHERE "Id"=$1',[user.id])).rows[0];
+ const allowed=authority.allowed&&active?.IsActive===true&&active.Role===user.role;
+ const coordinator=external?(await db.query('SELECT "FullName" FROM dbo."Users" WHERE "Id"=$1',[external.CoordinatorUserId])).rows[0]:null;
+ let reason=allowed?null:authority.reason??"Active assigned account required.";
+ if(allowed&&external&&external.Status!=="ACKNOWLEDGED")reason="Confirm actual external delivery and acknowledgment first.";
+ const canOperate=allowed&&(!external||external.Status==="ACKNOWLEDGED");
+ if(!reason&&order.Status!=="ASSIGNED")reason="Only assigned work orders can be started.";
+ if(!reason&&checkStart){
+  try{await assertAdministrativeStartClearance(db,order.Id,{order});}catch(e){if(e?.code!=="ADMINISTRATIVE_WORK_NOT_READY")throw e;reason=e.message;}
+ }
+ return {canOperate,canStart:!reason,reason,actorType:authority.actorType,coordinatorName:coordinator?.FullName??null,coordinatorUserId:external?.CoordinatorUserId??null};
+}
+async function assertExecutionAuthority(db,order,user){
+ const p=await executionPermissions(db,order,user);
+ if(!p.canOperate)throw new ApiError(403,p.reason??"Only the assigned work operator may record execution.","WORK_EXECUTION_FORBIDDEN");
+ return p;
+}
+
 // WORKER results depend on who asks (responsible lead), so entries are per user.
 router.get("/", WORK_ROLES, cachedGet({ domains: ["work_orders", "reports"], scope: "user" }), async (req, res, next) => {
   try {
@@ -132,6 +154,7 @@ router.get("/:id", WORK_ROLES, async (req, res, next) => {
     res.json({
       workOrder: wo,
       accessMode,
+      executionPermissions:await executionPermissions({query},wo,req.user,{checkStart:true}),
       assignments: assignments.rows,
       people: people.rows,
       materials: materials.rows,
@@ -155,16 +178,23 @@ router.post("/:id/start", WORK_ROLES, async (req, res, next) => {
     await assertWorkAccess(req.params.id, req.user);
     const r = await withTransaction(req.user.id, async (c) => {
       await c.query("SELECT pg_advisory_xact_lock(83731006)");
-      await workOrderAccess(req.params.id,req.user,{db:c});
+      const {workOrder:order}=await workOrderAccess(req.params.id,req.user,{db:c});
+      const permission=await assertExecutionAuthority(c,order,req.user);
       await assertAdministrativeStartClearance(c,req.params.id);
       const external=await currentExternalDispatch(c,req.params.id);
       if(external&&external.Status!=="ACKNOWLEDGED")throw new ApiError(409,"External delivery and acknowledgment required before starting work.","AUTOMATION_EXTERNAL_ACK_REQUIRED");
+      const reference=typeof req.body?.startReference==="string"?req.body.startReference.trim():"";
+      if(permission.actorType==="EXTERNAL_COORDINATOR"&&(!reference||reference.length>500))throw new ApiError(400,"Record evidence of actual contractor work commencement (1–500 characters).","EXTERNAL_START_REFERENCE_REQUIRED");
       const result = await c.query(
         `UPDATE "dbo"."WorkOrders" SET "Status"='IN_PROGRESS',"StartedBy"=COALESCE("StartedBy",$2),"StartedAt"=COALESCE("StartedAt",NOW()),"UpdatedAt"=NOW() WHERE "Id"=$1 AND "Status"='ASSIGNED' RETURNING *`,
         [req.params.id, req.user.id],
       );
       const started = result.rows[0];
       if (started) {
+        if(permission.actorType==="EXTERNAL_COORDINATOR"){
+          await c.query(`INSERT INTO dbo."AuditLogs" ("ActorUserId","ActorType","Action","EntityType","EntityId","Metadata") VALUES ($1,'USER','EXTERNAL_WORK_START_RECORDED','WORK_ORDER',$2,$3::jsonb)`,[req.user.id,started.Id,JSON.stringify({provider:started.AssignedPartyName,externalLead:started.ResponsibleLeadName,coordinatorUserId:req.user.id,startReference:reference,recordedAt:started.StartedAt})]);
+          await c.query(`INSERT INTO dbo."WorkOrderUpdates" ("WorkOrderId","UpdateType","StatusSnapshot","Message","CreatedBy") VALUES ($1,'STATUS','IN_PROGRESS',$2,$3)`,[started.Id,"Contractor start recorded by assigned coordinator. Reference: "+reference,req.user.id]);
+        }
         await notifyReporterForWorkOrder(c, started.Id, {
           type: "WORK_STARTED",
           title: "Maintenance work started",
@@ -212,6 +242,7 @@ router.post("/:id/status", WORK_ROLES, async (req, res, next) => {
           "Work Order was not found.",
           "WORK_ORDER_NOT_FOUND",
         );
+      await assertExecutionAuthority(c,wo,req.user);
       const transitions = {
         IN_PROGRESS: new Set(["PENDING_PARTS", "ON_HOLD", "REWORK_REQUIRED"]),
         PENDING_PARTS: new Set(["IN_PROGRESS"]),
@@ -364,6 +395,7 @@ router.post("/:id/completion-screening", WORK_ROLES, async(req,res,next)=>{
  try{
   res.set("Cache-Control","no-store");
   const wo=await assertWorkAccess(req.params.id,req.user);
+  await assertExecutionAuthority({query},wo,req.user);
   if(wo.Status!=="IN_PROGRESS")throw new ApiError(409,"Completion screening requires an IN_PROGRESS Work Order.","INVALID_WORK_ORDER_STATE");
   const {publicId,sha256,approvedImageTransfer}=req.body??{};
   if(approvedImageTransfer!==true)throw new ApiError(400,"Explicit third-party image transfer approval is required.","IMAGE_TRANSFER_APPROVAL_REQUIRED");
@@ -421,7 +453,8 @@ router.post(
       const row = await withTransaction(req.user.id, async (c) => {
         await c.query("SELECT pg_advisory_xact_lock(83731006)");
         const current=(await c.query('SELECT * FROM "dbo"."WorkOrders" WHERE "Id"=$1 FOR UPDATE',[wo.Id])).rows[0];
-        await workOrderAccess(wo.Id,req.user,{db:c});
+        const {workOrder:currentOrder}=await workOrderAccess(wo.Id,req.user,{db:c});
+        await assertExecutionAuthority(c,currentOrder,req.user);
         if(current?.Status!=="IN_PROGRESS")throw new ApiError(409,"Completion can only be submitted from IN_PROGRESS.","INVALID_WORK_ORDER_STATE");
         if (imagePublicIds != null) await lockUnusedUploads(c, images.map((i) => i.public_id));
         if(!reviewOnly)await bindImageChecks(c,req.user,"completion-image",wo.Id,images,screening);
