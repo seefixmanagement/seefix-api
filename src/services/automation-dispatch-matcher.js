@@ -45,10 +45,10 @@ export function recommendDispatch({order,requirements=[],workers=[],readiness,ex
   const leadRequirements=required.filter(r=>r.IsLeadSkill===true);
   if (!leadRequirements.length) return review("No explicit lead skill requirement.");
   if(crew===1){
-    const lead=eligible.find(w=>required.every(r=>covers(w,r)));
+    const lead=eligible.find(w=>(order.RouteType!=="PROCUREMENT"||!order.ResponsibleLeadUserId||w.Id===order.ResponsibleLeadUserId)&&required.every(r=>covers(w,r)));
     return lead?{action:"RECOMMEND_INTERNAL",leadUserId:lead.Id,crewUserIds:[lead.Id],department:readiness.RequiredDepartment||null,plannedStartAt:new Date(start).toISOString(),plannedEndAt:new Date(end).toISOString(),reason:"Least-loaded eligible single worker covers all required skills; capacity is not reserved.",executionAllowed:false}:wait("No available worker covers all required skills.");
   }
-  for (const lead of eligible.filter(w=>leadRequirements.every(r=>covers(w,r)))) {
+  for (const lead of eligible.filter(w=>(order.RouteType!=="PROCUREMENT"||!order.ResponsibleLeadUserId||w.Id===order.ResponsibleLeadUserId)&&leadRequirements.every(r=>covers(w,r)))) {
     const rest=eligible.filter(w=>w.Id!==lead.Id);
     function search(selected,index) {
       if (++attempts>10000) {exhausted=true;return null;}
@@ -69,7 +69,7 @@ export function recommendDispatch({order,requirements=[],workers=[],readiness,ex
 // Keep the existing fixed-schedule matcher for manual and external pathways.
 export function recommendEarliestInternalDispatch(input) {
   const {order,workers=[],readiness,now=new Date()}=input;
-  if(order?.ExecutionType!=="INTERNAL"||order?.RouteType!=="INTERNAL")return recommendDispatch(input);
+  if(order?.ExecutionType!=="INTERNAL"||!["INTERNAL","PROCUREMENT"].includes(order?.RouteType))return recommendDispatch(input);
   const at=time(now), planned=time(order.PlannedStartAt);
   const hours=Number(order.PlannedLaborHours);
   if(!Number.isFinite(at)||!Number.isFinite(hours)||hours<=0||hours>24)return recommendDispatch(input);
