@@ -17,7 +17,7 @@ test("the Agent client exposes no assessment trigger or status call", () => {
   }
   assert.deepEqual(Object.keys(agentClient).sort(), [
     "assistantRespond", "draftClarification", "health", "previewInternalWorkOrder",
-    "previewProcurementPackage", "previewProcurementWorkOrder", "reviewWorkOrder", "runMonitor",
+    "previewProcurementPackage", "previewProcurementWorkOrder", "recommendMaintenanceDecision", "reviewWorkOrder", "runMonitor",
   ]);
 });
 
