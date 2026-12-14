@@ -126,7 +126,7 @@ export async function executeWorkflowJob({jobId,owner,attempt,db=pool}){
   }
   for(const m of members){
    await c.query('INSERT INTO dbo."DispatchReservations" ("WorkOrderId","UserId","JobId") VALUES ($1,$2,$3)',[order.Id,m.Id,job.Id]);
-   if(!leadOnly)await c.query(`INSERT INTO dbo."WorkOrderPeople" ("WorkOrderId","UserId","FullName","RoleOrTrade","Contact","IsLead","Notes")
+   await c.query(`INSERT INTO dbo."WorkOrderPeople" ("WorkOrderId","UserId","FullName","RoleOrTrade","Contact","IsLead","Notes")
      VALUES ($1,$2,$3,$4,$5,$6,'Assigned by SEEFIX automation')`,[order.Id,m.Id,m.FullName,m.DepartmentOrTrade||m.Role,m.Phone,m.Id===lead.Id]);
   }
   const assigned=await assignWorkOrder(c,{id:order.Id,actorId:SYSTEM_ACTOR,allowReassign:false,body:{

@@ -106,14 +106,17 @@ try{
  const first=await claim("DISPATCH",wo.Id);
  assert.equal((await executeWorkflowJob(first)).status,"WAITING_DEPENDENCY");
  await query('INSERT INTO dbo."WorkerAvailability" ("UserId","AvailableFrom","AvailableUntil","RecordedBy") VALUES ($1,now()-interval \'1 hour\',now()+interval \'1 day\',$2)',[worker,sup]);
- await query(`INSERT INTO dbo."DispatchReadiness" ("WorkOrderId","WorkOrderUpdatedAt","MaterialsReady","EquipmentReady","AccessReady","AuthorizationReady","EvidenceReference","VerifiedBy","ExpiresAt") SELECT "Id","UpdatedAt",true,true,true,true,'S06 simulated readiness only',$2,now()+interval '1 day' FROM dbo."WorkOrders" WHERE "Id"=$1`,[wo.Id,sup]);
+ // No readiness record or repair schedule is needed for lead assignment.
  const {dispatchPreview}=await import("../src/services/automation-dispatch-preview.js");
- const p=await tx(c=>dispatchPreview(c,wo.Id));assert.equal(p.action,"RECOMMEND_INTERNAL",JSON.stringify(p));assert.equal(p.leadUserId,worker);
+ const p=await tx(c=>dispatchPreview(c,wo.Id,{assignmentOnly:true}));assert.equal(p.action,"RECOMMEND_INTERNAL",JSON.stringify(p));assert.equal(p.leadUserId,worker);
  const dispatched=await claim("DISPATCH",wo.Id);
  const result=await executeWorkflowJob(dispatched);assert.equal(result.executed,true,JSON.stringify(result));
  assert.equal((await executeWorkflowJob(dispatched)).status,"STALE_LEASE");
  const final=await get("WorkOrders",wo.Id);assert.equal(final.Status,"ASSIGNED");assert.equal(final.AssignedBy,SYSTEM_ACTOR);assert.equal(final.ResponsibleLeadUserId,worker);
  const count=async(sql,args)=>(await query(sql,args)).rows[0].n;
+ assert.equal(await count('SELECT count(*)::int AS n FROM dbo."DispatchReadiness" WHERE "WorkOrderId"=$1',[wo.Id]),0);
+ const {assertAdministrativeStartClearance}=await import("../src/services/administrative-internal-readiness.js");
+ await assert.rejects(()=>tx(c=>assertAdministrativeStartClearance(c,wo.Id)),e=>e.code==="ADMINISTRATIVE_WORK_NOT_READY");
  assert.equal(await count('SELECT count(*)::int AS n FROM dbo."WorkOrders" WHERE "ReportId"=$1',[r.id]),1);
  assert.equal(await count('SELECT count(*)::int AS n FROM dbo."WorkOrderPeople" WHERE "WorkOrderId"=$1',[wo.Id]),1);
  assert.equal(await count('SELECT count(*)::int AS n FROM dbo."DispatchReservations" WHERE "WorkOrderId"=$1',[wo.Id]),1);
