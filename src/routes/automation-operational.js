@@ -1,4 +1,4 @@
-import { administrativeInternal } from "../services/administrative-internal-readiness.js";
+import { administrativeInternal,administrativeExternal } from "../services/administrative-internal-readiness.js";
 import { Router } from "express";
 import { query, withTransaction } from "../database.js";
 import { ApiError } from "../errors.js";
@@ -86,11 +86,14 @@ router.get("/work-orders/:id/readiness",async(req,res,next)=>{try{
  FROM dbo."WorkOrders" w LEFT JOIN dbo."DispatchReadiness" d ON d."WorkOrderId"=w."Id" WHERE w."Id"=$1`,[id]);
  if(!r.rows[0])throw new ApiError(404,"Work Order not found.","WORK_ORDER_NOT_FOUND");
  const departments=(await query(`SELECT DISTINCT "DepartmentOrTrade" AS name FROM dbo."Users" WHERE "IsActive" AND "Role" IN ('WORKER','MAINTENANCE_STAFF','MAINTENANCE_SUPERVISOR') AND NULLIF(btrim("DepartmentOrTrade"),'') IS NOT NULL ORDER BY name`)).rows.map(x=>x.name);
- res.json({...r.rows[0],departments,departmentSchemaReady:await departmentReady({query})});
+ const order=(await query('SELECT * FROM dbo."WorkOrders" WHERE "Id"=$1',[id])).rows[0];
+ res.json({...r.rows[0],AdministrativeExternal:await administrativeExternal({query},order),departments,departmentSchemaReady:await departmentReady({query})});
 }catch(e){next(e);}});
 router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
  const id=uuid(req.params.id),b=req.body??{},checks=["materialsReady","equipmentReady","accessReady","authorizationReady"].map(k=>bool(b[k]));
- const row=await withTransaction(req.user.id,async c=>{await c.query("SELECT pg_advisory_xact_lock(83731006)");const w=await pending(c,id);
+ const row=await withTransaction(req.user.id,async c=>{await c.query("SELECT pg_advisory_xact_lock(83731006)");const w=(await c.query('SELECT * FROM dbo."WorkOrders" WHERE "Id"=$1 FOR UPDATE',[id])).rows[0];
+ const externalAdministrative=w?.Status==="ASSIGNED"&&await administrativeExternal(c,w);
+ if(!w||(w.Status!=="PENDING_ASSIGNMENT"&&!externalAdministrative))throw new ApiError(409,"Pending assignment or administrative external assignment required.","INVALID_WORK_ORDER_STATE");
  if(b.expectedUpdatedAt!==undefined && (typeof b.expectedUpdatedAt!=="string"||Date.parse(b.expectedUpdatedAt)!==new Date(w.UpdatedAt).getTime()))throw new ApiError(409,"Work Order changed. Refresh readiness before saving.","AUTOMATION_STALE_WORK_ORDER");
  // A demonstration may simulate scheduling and readiness only for its own
  // internal order, not for real maintenance. The same eligibility and dispatch
@@ -118,7 +121,7 @@ router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
   if(existing)throw new ApiError(409,"Existing readiness preserved; simulation must not overwrite facts.","AUTOMATION_TEST_SCOPE_CONFLICT");
  }
  if(b.plan!==undefined){
-  if(w.RouteType!=="INTERNAL"||w.ExecutionType!=="INTERNAL")fail("Procurement planning must be changed through its authorized outcome.");
+  if(!externalAdministrative&&(w.RouteType!=="INTERNAL"||w.ExecutionType!=="INTERNAL"))fail("Procurement planning must be changed through its authorized outcome.");
   if(typeof b.expectedUpdatedAt!=="string")fail("Expected work order revision required.");
   const p=b.plan;
   if(!p||typeof p!=="object")fail("Invalid plan.");
@@ -128,7 +131,7 @@ router.put("/work-orders/:id/readiness",async(req,res,next)=>{try{
   const changed=(await c.query(`UPDATE dbo."WorkOrders" SET "PlannedStartAt"=$2,"PlannedLaborHours"=$3,"PlannedCrewSize"=$4,"UpdatedAt"=clock_timestamp() WHERE "Id"=$1 RETURNING *`,[id,start,hours,crew])).rows[0];
   await audit(c,req.user.id,"AUTOMATION_DISPATCH_PLAN","WORK_ORDER",id,{plannedStartAt:w.PlannedStartAt,plannedLaborHours:w.PlannedLaborHours,plannedCrewSize:w.PlannedCrewSize},{plannedStartAt:changed.PlannedStartAt,plannedLaborHours:changed.PlannedLaborHours,plannedCrewSize:changed.PlannedCrewSize});
  }
- const administrative=await administrativeInternal(c,w.MaintenanceReviewId);
+ const administrative=externalAdministrative||await administrativeInternal(c,w.MaintenanceReviewId);
  let clearance=null,scope=null;
  if(administrative&&checks.every(Boolean)){
   if(typeof b.expectedUpdatedAt!=="string")fail("Current work order revision required.");
