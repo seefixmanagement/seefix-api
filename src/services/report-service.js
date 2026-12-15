@@ -27,14 +27,16 @@ async function resolveLocation(client, fields) {
   const result = await client.query(
     `SELECT
        fl."Id",
-       fl."Floor",
+       COALESCE(bf."Name",fl."Floor") AS "Floor",
        fl."RoomOrArea",
        b."Name" AS "BuildingName"
      FROM "dbo"."FacilityLocations" fl
-     JOIN "dbo"."Buildings" b ON b."Id"=fl."BuildingId"
-     WHERE fl."Id"=$1
-       AND fl."IsActive"=TRUE
-       AND b."IsActive"=TRUE`,
+     JOIN "dbo"."Campuses" c ON c."Id"=fl."CampusId"
+     LEFT JOIN "dbo"."Buildings" b ON b."Id"=fl."BuildingId"
+     LEFT JOIN "dbo"."BuildingFloors" bf ON bf."Id"=fl."BuildingFloorId"
+     WHERE fl."Id"=$1 AND fl."IsActive" AND c."IsActive"
+       AND (fl."BuildingId" IS NULL OR b."IsActive")
+       AND (fl."BuildingFloorId" IS NULL OR bf."IsActive")`,
     [fields.locationId],
   );
 

@@ -199,10 +199,12 @@ const LOCATION_COLUMNS = `
   CASE WHEN fl."BuildingId" IS NOT NULL THEN 'LOCATION' WHEN r."Building" IS NOT NULL THEN 'NAME' ELSE 'NONE' END AS "buildingMatch",
   lc."Lat" AS "corrLat", lc."Lng" AS "corrLng", lc."Source" AS "corrSource", lc."Reason" AS "corrReason",
   lc."UpdatedAt" AS "corrAt", cu."FullName" AS "corrBy", lc."BuildingId" AS "corrBuildingId",
-  COALESCE(NULLIF(btrim(fl."Floor"),''), NULLIF(btrim(r."Floor"),'')) AS "spatialFloor",
-  COALESCE(NULLIF(btrim(fl."RoomOrArea"),''), NULLIF(btrim(r."RoomOrArea"),'')) AS "spatialRoom"`;
+  COALESCE(bf."Name", NULLIF(btrim(fl."Floor"),''), NULLIF(btrim(r."Floor"),'')) AS "spatialFloor",
+  COALESCE(NULLIF(btrim(fl."RoomOrArea"),''), NULLIF(btrim(r."RoomOrArea"),'')) AS "spatialRoom", fl."BuildingFloorId" AS "spatialFloorId", bf."Code" AS "spatialFloorCode", fl."CampusId" AS "spatialCampusId",
+  CASE WHEN fl."Id" IS NOT NULL AND fl."BuildingId" IS NULL THEN fl."RoomOrArea" END AS "spatialCampusArea"`;
 const LOCATION_JOINS = `
   LEFT JOIN "dbo"."FacilityLocations" fl ON fl."Id"=r."LocationId"
+  LEFT JOIN "dbo"."BuildingFloors" bf ON bf."Id"=fl."BuildingFloorId"
   LEFT JOIN "dbo"."ReportLocationCorrections" lc ON lc."ReportId"=r."Id"
   LEFT JOIN "dbo"."Users" cu ON cu."Id"=lc."UpdatedBy"`;
 
@@ -262,6 +264,7 @@ mapRoutes.get(
           buildingId: building?.id ?? null, buildingName: building?.name ?? row.buildingText ?? null, buildingMatch: row.buildingMatch,
           location: locationOf(row, building),
           spatialFloor: row.spatialFloor, spatialRoom: row.spatialRoom, buildingCode: building?.code ?? null,
+          spatialFloorId: row.spatialFloorId, spatialFloorCode: row.spatialFloorCode, spatialCampusId: row.spatialCampusId, spatialCampusArea: row.spatialCampusArea,
           route: `${route}${row.id}`,
         };
       };
