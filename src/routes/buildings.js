@@ -5,6 +5,7 @@ import { requireAuth, requireRoles } from "../middleware/auth.js";
 import { cachedGet } from "../cache/response-cache.js";
 import { buildingPoint, distanceMeters, effectiveLocation, validatePerimeter } from "../services/geo.js";
 import { CAMPUS_KEY, readCampus, validateCampus } from "../services/campus-settings.js";
+import { getSetting } from "../services/settings.js";
 import { assertReportAccess } from "../services/report-service.js";
 import { optionalUuid } from "../utils/materials.js";
 
@@ -173,6 +174,17 @@ adminBuildings.get("/:id/geometry-history", async (req, res, next) => {
 /** Campus map (seefix-api#20): GET /api/map, GET/PUT/DELETE /api/map/reports/:id[/location]. */
 export const mapRoutes = Router();
 const MAP_ROLES = ["ADMIN", "MAINTENANCE_SUPERVISOR", "MAINTENANCE_STAFF", "WORKER"];
+// This staff-only payload is stored outside the public repository.
+mapRoutes.get("/spatial", requireAuth, requireRoles(...MAP_ROLES), async (_req, res, next) => {
+  try {
+    res.set("Cache-Control", "private, no-store");
+    const model = await getSetting({ query }, "campus.spatial.v1");
+    if (model?.version !== 1 || !Array.isArray(model.FLOORS)) {
+      throw new ApiError(404, "Spatial campus geometry is not available.", "SPATIAL_MAP_NOT_CONFIGURED");
+    }
+    res.json(model);
+  } catch (error) { next(error); }
+});
 /** Who may fix a report's map location (the maintenance office; never the reporter or field workers). */
 const LOCATION_EDITORS = ["ADMIN", "MAINTENANCE_SUPERVISOR", "MAINTENANCE_STAFF"];
 const ACTIVE_REPORT = `r."Status" NOT IN ('RESOLVED','NO_ACTION','DUPLICATE','CANCELLED')`;
@@ -186,7 +198,9 @@ const LOCATION_COLUMNS = `
   r."GpsLat" AS "gpsLat", r."GpsLng" AS "gpsLng", r."Building" AS "buildingText", ${BUILDING_OF} AS "buildingId",
   CASE WHEN fl."BuildingId" IS NOT NULL THEN 'LOCATION' WHEN r."Building" IS NOT NULL THEN 'NAME' ELSE 'NONE' END AS "buildingMatch",
   lc."Lat" AS "corrLat", lc."Lng" AS "corrLng", lc."Source" AS "corrSource", lc."Reason" AS "corrReason",
-  lc."UpdatedAt" AS "corrAt", cu."FullName" AS "corrBy", lc."BuildingId" AS "corrBuildingId"`;
+  lc."UpdatedAt" AS "corrAt", cu."FullName" AS "corrBy", lc."BuildingId" AS "corrBuildingId",
+  COALESCE(NULLIF(btrim(fl."Floor"),''), NULLIF(btrim(r."Floor"),'')) AS "spatialFloor",
+  COALESCE(NULLIF(btrim(fl."RoomOrArea"),''), NULLIF(btrim(r."RoomOrArea"),'')) AS "spatialRoom"`;
 const LOCATION_JOINS = `
   LEFT JOIN "dbo"."FacilityLocations" fl ON fl."Id"=r."LocationId"
   LEFT JOIN "dbo"."ReportLocationCorrections" lc ON lc."ReportId"=r."Id"
@@ -247,6 +261,7 @@ mapRoutes.get(
           kind, id: row.id, no: row.no, status: row.status, category: row.category, urgency: row.urgency,
           buildingId: building?.id ?? null, buildingName: building?.name ?? row.buildingText ?? null, buildingMatch: row.buildingMatch,
           location: locationOf(row, building),
+          spatialFloor: row.spatialFloor, spatialRoom: row.spatialRoom, buildingCode: building?.code ?? null,
           route: `${route}${row.id}`,
         };
       };
